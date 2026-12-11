@@ -1,0 +1,140 @@
+import { Router } from "express"
+import { readFileSync } from "node:fs"
+import { hashPassword } from "../services/auth.js"
+import { PublishError } from "../services/publisher.js"
+import { findStaleGuides } from "../services/stale.js"
+
+const ADMIN_HTML = readFileSync(new URL("../views/admin.html", import.meta.url), "utf8")
+const USERNAME = /^[a-z0-9._-]{3,32}$/
+const validPassword = (p) => typeof p === "string" && p.length >= 8 && p.length <= 256
+const id = (req) => (/^\d+$/.test(req.params.id) ? Number(req.params.id) : NaN)
+
+export function adminRoutes(db, publisher, vaultPath) {
+  const router = Router()
+
+  router.get("/admin", (_req, res) => res.type("html").send(ADMIN_HTML))
+
+  // Escritas só com JSON: junto com SameSite=Lax, impede CSRF por formulário de outro site.
+  router.use("/api/admin", (req, res, next) =>
+    req.method === "GET" || req.is("application/json") ? next() : res.status(415).json({ error: "Envie JSON" }),
+  )
+
+  /* ── Usuários ── */
+
+  router.get("/api/admin/users", (_req, res) => {
+    res.json(db.prepare("SELECT id, username, full_name, role, active, created_at FROM users ORDER BY username").all())
+  })
+
+  router.post("/api/admin/users", (req, res) => {
+    const { username, full_name, password, role } = req.body ?? {}
+    const name = typeof username === "string" ? username.trim().toLowerCase() : ""
+    if (!USERNAME.test(name)) return res.status(400).json({ error: "Usuário: 3 a 32 caracteres (a-z, 0-9, . _ -)" })
+    if (typeof full_name !== "string" || !full_name.trim() || full_name.length > 120) {
+      return res.status(400).json({ error: "Nome completo obrigatório" })
+    }
+    if (!validPassword(password)) return res.status(400).json({ error: "Senha: mínimo de 8 caracteres" })
+    if (role !== "user" && role !== "admin") return res.status(400).json({ error: "Perfil deve ser 'user' ou 'admin'" })
+    try {
+      const { lastInsertRowid } = db
+        .prepare("INSERT INTO users (username, full_name, password_hash, role) VALUES (?, ?, ?, ?)")
+        .run(name, full_name.trim(), hashPassword(password), role)
+      res.status(201).json({ id: Number(lastInsertRowid), username: name, full_name: full_name.trim(), role })
+    } catch (err) {
+      if (err.code === "SQLITE_CONSTRAINT_UNIQUE") return res.status(409).json({ error: "Usuário já existe" })
+      throw err
+    }
+  })
+
+  router.patch("/api/admin/users/:id", (req, res) => {
+    const userId = id(req)
+    const { active, password } = req.body ?? {}
+    if (!db.prepare("SELECT 1 FROM users WHERE id = ?").get(userId)) return res.status(404).json({ error: "Usuário não encontrado" })
+    if (active === undefined && password === undefined) return res.status(400).json({ error: "Nada para alterar" })
+    if (active !== undefined) {
+      if (typeof active !== "boolean") return res.status(400).json({ error: "active deve ser true/false" })
+      // Impede o admin de se trancar para fora do painel.
+      if (!active && userId === req.user.id) return res.status(400).json({ error: "Você não pode desativar o próprio usuário" })
+      db.prepare("UPDATE users SET active = ? WHERE id = ?").run(active ? 1 : 0, userId)
+    }
+    if (password !== undefined) {
+      if (!validPassword(password)) return res.status(400).json({ error: "Senha: mínimo de 8 caracteres" })
+      db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hashPassword(password), userId)
+    }
+    res.json(db.prepare("SELECT id, username, full_name, role, active, created_at FROM users WHERE id = ?").get(userId))
+  })
+
+  /* ── Reportes ── */
+
+  router.get("/api/admin/reports", (_req, res) => {
+    res.json(
+      db
+        .prepare(
+          `SELECT r.id, r.page_path, r.page_title, r.comment, r.reason, r.status, r.created_at, r.resolved_at, u.full_name AS reported_by,
+                  (SELECT COUNT(*) FROM reports o WHERE o.status = 'open' AND o.page_path = r.page_path) AS page_open
+           FROM reports r JOIN users u ON u.id = r.reported_by
+           ORDER BY r.status = 'resolved', page_open DESC, r.page_path, r.created_at DESC`,
+        )
+        .all(),
+    )
+  })
+
+  // Quanto a base está em dia: pendentes (separando desatualizações de sugestões) e tempo médio até a correção.
+  router.get("/api/admin/reports/summary", (_req, res) => {
+    res.json(
+      db
+        .prepare(
+          `SELECT COUNT(*) FILTER (WHERE status = 'open') AS open,
+                  COUNT(*) FILTER (WHERE status = 'open' AND IFNULL(reason, '') NOT IN ('melhoria', 'comentario')) AS open_updates,
+                  COUNT(*) FILTER (WHERE status = 'open' AND reason IN ('melhoria', 'comentario')) AS open_suggestions,
+                  COUNT(*) FILTER (WHERE status = 'resolved') AS resolved,
+                  AVG(julianday(resolved_at) - julianday(created_at)) FILTER (WHERE status = 'resolved') AS avg_days
+           FROM reports`,
+        )
+        .get(),
+    )
+  })
+
+  router.patch("/api/admin/reports/:id", (req, res) => {
+    if (req.body?.status !== "resolved") return res.status(400).json({ error: "Só é possível marcar como 'resolved'" })
+    const { changes } = db
+      .prepare("UPDATE reports SET status = 'resolved', resolved_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'open'")
+      .run(id(req))
+    if (!changes) return res.status(404).json({ error: "Reporte não encontrado ou já resolvido" })
+    res.json({ ok: true })
+  })
+
+  /* ── Publicação ── */
+
+  router.get("/api/admin/deployments", (_req, res) => {
+    const deployments = db
+      .prepare(
+        `SELECT d.id, d.git_commit, d.summary, d.status, d.created_at, u.full_name AS triggered_by
+         FROM deployments d JOIN users u ON u.id = d.triggered_by
+         ORDER BY d.id DESC LIMIT 100`,
+      )
+      .all()
+    res.json({ building: publisher.busy, deployments })
+  })
+
+  router.get("/api/admin/deployments/:id/log", (req, res) => {
+    const row = db.prepare("SELECT log_output FROM deployments WHERE id = ?").get(id(req))
+    if (!row) return res.status(404).json({ error: "Publicação não encontrada" })
+    res.type("text").send(row.log_output ?? "")
+  })
+
+  const publishing = (action) => async (req, res, next) => {
+    try {
+      res.json(await action(req))
+    } catch (err) {
+      if (err instanceof PublishError) return res.status(err.status).json({ error: err.message })
+      next(err)
+    }
+  }
+
+  router.get("/api/admin/stale", (_req, res) => res.json(findStaleGuides(vaultPath)))
+  router.get("/api/admin/publish/preview", publishing(() => publisher.preview()))
+  router.post("/api/admin/publish", publishing((req) => publisher.publish(req.user)))
+  router.post("/api/admin/rollback/:id", publishing((req) => publisher.rollback(id(req), req.user)))
+
+  return router
+}

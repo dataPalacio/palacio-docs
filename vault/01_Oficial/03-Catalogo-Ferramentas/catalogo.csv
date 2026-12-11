@@ -1,0 +1,6 @@
+software,versao,categoria,licenca,instalacao_automatica,caminho_instalador,observacoes,pagina_tutorial
+Obsidian,1.8,Documentação,Gratuita,Sim,winget install Obsidian.Obsidian,Editor Markdown usado para manter o vault local,
+Visual Studio Code,1.96,Desenvolvimento,Open Source,Sim,winget install Microsoft.VisualStudioCode,Editor de código com suporte a Git e extensões,
+Node.js LTS,22.x,Runtime,Open Source,Sim,winget install OpenJS.NodeJS.LTS,Obrigatório para rodar o servidor e o build do Quartz,
+Git,2.47,Versionamento,Open Source,Sim,winget install Git.Git,Usado para snapshots e rollback de publicações,
+7-Zip,24.09,Utilitários,Open Source,Não,https://www.7-zip.org/,Compactador de arquivos leve para Windows,

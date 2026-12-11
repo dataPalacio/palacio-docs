@@ -1,0 +1,47 @@
+{
+  "name": "palacio-docs",
+  "version": "1.0.0",
+  "description": "Portal aberto de documentação técnica e base de conhecimento com Obsidian + Quartz 4 + Express + SQLite + Git local.",
+  "private": false,
+  "type": "module",
+  "license": "MIT",
+  "author": "Gustavo Palacio",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dataPalacio/palacio-docs.git"
+  },
+  "homepage": "https://github.com/dataPalacio/palacio-docs#readme",
+  "bugs": {
+    "url": "https://github.com/dataPalacio/palacio-docs/issues"
+  },
+  "keywords": [
+    "documentation",
+    "knowledge-base",
+    "obsidian",
+    "quartz",
+    "markdown",
+    "pop",
+    "express",
+    "sqlite"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "postinstall": "npm ci --prefix quartz --no-audit --no-fund",
+    "build": "node scripts/build.mjs n1 admin",
+    "build:test": "node scripts/build.mjs n1",
+    "build:admin": "node scripts/build.mjs admin",
+    "preview": "node scripts/build.mjs n1 --serve",
+    "pop:pdf": "node scripts/pop/gerar-pdf.mjs",
+    "docs:auditar": "python -I .claude/skills/docs-formatar/scripts/doc_tool.py auditar --vault vault",
+    "test": "node --test --test-force-exit test/*.test.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^13.2.0",
+    "better-sqlite3-session-store": "^0.1.0",
+    "express": "^5.3.0",
+    "express-session": "^1.19.0"
+  }
+}

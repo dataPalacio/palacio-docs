@@ -1,0 +1,11 @@
+node_modules/
+tmp/
+dist/
+.env
+server/data/
+.obsidian/workspace*.json
+references/
+scripts/pop/node_modules/
+vault/_pdf/**/*.pdf
+CLAUDE.md
+docs/changelogs/

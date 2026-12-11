@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Entrar — Palacio Docs</title>
+  <link rel="icon" type="image/jpeg" href="/_assets/logix-logo.jpg">
+  <link rel="stylesheet" href="/_assets/fonts.css">
+  <link rel="stylesheet" href="/_assets/tokens-logix.css">
+  <link rel="stylesheet" href="/_assets/login.css">
+</head>
+<body>
+  <main class="login">
+    <form class="ds-card login-card" method="post" action="/api/auth/login">
+      <header class="login-header">
+        <img class="login-seal" src="/_assets/logix-logo.jpg" alt="Palacio Docs" width="72" height="72">
+        <p class="login-eyebrow">Base de Conhecimento</p>
+        <h1 class="login-title">Palacio Docs</h1>
+        <p class="login-subtitle">Portal de documentação técnica e procedimentos operacionais</p>
+      </header>
+      {{erro}}
+      <input type="hidden" name="next" value="{{next}}">
+      <label class="field">
+        <span class="field-label">Usuário</span>
+        <input class="field-input" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required autofocus>
+      </label>
+      <label class="field">
+        <span class="field-label">Senha</span>
+        <input class="field-input" name="password" type="password" autocomplete="current-password" required>
+      </label>
+      <button class="btn-primary" type="submit">Entrar</button>
+      <p class="login-footnote">Acesso autenticado ao portal de documentação.</p>
+    </form>
+  </main>
+</body>
+</html>

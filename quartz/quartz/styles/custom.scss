@@ -1,0 +1,2010 @@
+@use "./base.scss";
+@use "./variables.scss" as *;
+// Fonte única dos tokens: o mesmo arquivo servido ao /login e ao /admin.
+// As fontes do portal são carregadas pelo Quartz via quartz.config.ts (fontOrigin: "googleFonts").
+@use "../../../server/public/tokens-logix";
+
+/* ───────────── Base ───────────── */
+
+html {
+  // O Quartz fixa width: 100vw; com barra de rolagem clássica (Windows) isso esconde 15px à direita.
+  width: auto;
+  scroll-padding-top: 24px;
+
+  // Âncoras não podem parar embaixo da barra superior fixa do mobile.
+  @media all and ($mobile) {
+    scroll-padding-top: 104px;
+  }
+  // Sem atraso de duplo toque no mobile; zoom por pinça continua liberado.
+  touch-action: manipulation;
+}
+
+body {
+  background: var(--ds-background);
+  color: var(--ds-on-surface);
+  font-family: var(--font-body);
+  font-size: 16px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--ds-focus);
+  outline-offset: 3px;
+}
+
+::selection {
+  background: rgba(201, 174, 120, 0.35);
+}
+
+.page {
+  max-width: none;
+}
+
+@media all and ($desktop) {
+  .page > #quartz-body {
+    grid-template-columns: 300px minmax(0, 940px) 280px;
+    column-gap: 40px;
+  }
+}
+
+@media all and ($tablet) {
+  .page > #quartz-body {
+    grid-template-columns: 280px minmax(0, 1fr);
+    column-gap: 32px;
+    padding: 0 32px 0 0;
+  }
+}
+
+/* ───────────── Sidebar escura ───────────── */
+
+@media all and not ($mobile) {
+  .page > #quartz-body {
+    padding-left: 0;
+  }
+
+  .page > #quartz-body .sidebar.left {
+    // Redefine as variáveis do Quartz só aqui dentro: o Explorer herda a paleta escura sem CSS duplicado.
+    --dark: var(--ds-sidebar-ink);
+    --darkgray: var(--ds-sidebar-ink);
+    --secondary: var(--ds-sidebar-ink);
+    --tertiary: var(--ds-gold);
+    --gray: #8f8a80;
+    --lightgray: rgba(217, 199, 161, 0.14);
+    --highlight: rgba(217, 199, 161, 0.1);
+    background: var(--ds-sidebar);
+    color: var(--ds-sidebar-ink);
+    padding: 24px 16px 20px;
+    gap: 18px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(217, 199, 161, 0.25) transparent;
+  }
+}
+
+.gau-skip {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  z-index: 1000;
+  padding: 10px 16px;
+  background: var(--ds-paper);
+  border-radius: var(--ds-radius-md);
+  box-shadow: var(--ds-shadow-md);
+  color: var(--ds-on-surface);
+  font: 700 14px/1.2 var(--font-body);
+  text-decoration: none;
+  transform: translateY(-200%);
+
+  &:focus {
+    transform: none;
+  }
+}
+
+/* Marca: brasão + nome. Cores via variáveis do Quartz: claras na sidebar escura, escuras na barra do mobile. */
+.gau-brand {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  column-gap: 12px;
+  padding: 2px 4px 20px;
+  border-bottom: 1px solid var(--lightgray);
+  color: var(--dark);
+  text-decoration: none;
+
+  .gau-brand-seal {
+    width: 52px;
+    height: 52px;
+    object-fit: cover;
+    border-radius: 12px;
+    mix-blend-mode: screen;
+  }
+
+  .gau-brand-text {
+    display: grid;
+    gap: 2px;
+  }
+
+  .gau-brand-eyebrow {
+    color: var(--tertiary);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .gau-brand-title {
+    font-family: var(--font-display);
+    font-size: 26px;
+    font-weight: 600;
+    line-height: 1.05;
+    letter-spacing: -0.015em;
+  }
+
+  .gau-brand-subtitle {
+    color: var(--gray);
+    font-size: 12.5px;
+  }
+
+  &:hover .gau-brand-title {
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 4px;
+  }
+}
+
+.explorer {
+  .explorer-toggle,
+  .title-button {
+    color: var(--gray);
+  }
+
+  .title-button h2 {
+    font-family: var(--font-body);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  // Linha da estante: seta (expandir) + nome (abre a página da estante).
+  .folder-container {
+    min-height: 36px;
+    margin: 1px 0;
+    border-radius: var(--ds-radius-sm);
+    transition: background-color 160ms var(--ds-ease);
+
+    &:hover {
+      background: var(--highlight);
+    }
+
+    > div {
+      flex: 1;
+      min-width: 0;
+    }
+
+    div > a,
+    div > button span {
+      display: block;
+      padding: 6px 8px 6px 2px;
+      color: var(--dark);
+      font-family: var(--font-body);
+      font-size: 14.5px;
+      font-weight: 600;
+      line-height: 1.35;
+    }
+
+    &.active div > a {
+      color: var(--tertiary);
+    }
+  }
+
+  // Alvo de 28px (antes 12px) para mouse e toque; focável por teclado via explorer.inline.ts.
+  .folder-icon {
+    box-sizing: border-box;
+    width: 28px;
+    height: 28px;
+    margin: 0;
+    padding: 8px;
+    border-radius: var(--ds-radius-sm);
+    color: var(--gray);
+
+    &:hover {
+      color: var(--tertiary);
+    }
+
+    &:focus-visible {
+      outline-offset: -2px;
+    }
+  }
+
+  .folder-outer > ul {
+    margin-left: 13px;
+    padding-left: 10px;
+    border-left: 1px solid var(--lightgray);
+  }
+
+  ul li > a {
+    display: block;
+    padding: 6px 10px;
+    margin: 1px 0;
+    border-left: 3px solid transparent;
+    border-radius: var(--ds-radius-sm);
+    font-size: 14px;
+    line-height: 1.4;
+    opacity: 0.88;
+    transition:
+      background-color 160ms var(--ds-ease),
+      color 160ms var(--ds-ease);
+
+    &:hover {
+      background: var(--highlight);
+      opacity: 1;
+    }
+
+    &.active {
+      background: var(--ds-active-bg);
+      color: var(--dark);
+      border-left-color: var(--tertiary);
+      font-weight: 600;
+      opacity: 1;
+    }
+  }
+}
+
+// Áreas do vault só do perfil Admin ("00_Rascunhos", "02_Restrito_Admin"): estantes usam hífen, áreas usam "_".
+.explorer-ul > li > .folder-container[data-folderpath*="_"] .folder-title {
+  color: var(--gray);
+
+  &::after {
+    content: "Admin";
+    margin-left: 8px;
+    padding: 1px 6px;
+    border: 1px solid var(--lightgray);
+    border-radius: var(--ds-radius-sm);
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    vertical-align: 1px;
+  }
+}
+
+// Quartz força `.folder-outer.open { visibility: visible }`, o que vaza a pasta aberta (e seus links
+// focáveis via Tab) por baixo do Explorer recolhido no mobile.
+.explorer.collapsed .folder-outer {
+  visibility: hidden;
+}
+
+.gau-user {
+  margin-top: auto;
+  padding-top: 16px;
+  border-top: 1px solid var(--lightgray);
+  display: grid;
+  gap: 12px;
+  font-size: 14px;
+
+  &[hidden] {
+    display: none;
+  }
+
+  .gau-user-id {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .gau-user-avatar {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    background: var(--ds-gold);
+    color: var(--ds-sidebar);
+    font-size: 12.5px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+  }
+
+  .gau-user-name {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .gau-user-badge {
+    flex: none;
+    padding: 2px 7px;
+    border-radius: var(--ds-radius-sm);
+    border: 1px solid rgba(217, 199, 161, 0.28);
+    background: rgba(217, 199, 161, 0.14);
+    color: var(--ds-gold);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+  }
+
+  .gau-user-actions {
+    display: flex;
+    gap: 8px;
+
+    form {
+      margin: 0;
+    }
+  }
+
+  .gau-user-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    padding: 0 14px;
+    border: 1px solid var(--lightgray);
+    border-radius: var(--ds-radius-sm);
+    background: transparent;
+    color: inherit;
+    font: 600 13px/1 var(--font-body);
+    text-decoration: none;
+    cursor: pointer;
+    transition:
+      background-color 160ms var(--ds-ease),
+      border-color 160ms var(--ds-ease);
+
+    &:hover {
+      border-color: var(--gray);
+      background: var(--highlight);
+    }
+
+    &[hidden] {
+      display: none;
+    }
+  }
+}
+
+/* ───────────── Coluna central: Editorial Suíço ───────────── */
+
+// Destino do "Pular para o conteúdo": recebe foco programático, não é controle.
+#conteudo:focus {
+  outline: none;
+}
+
+.page > #quartz-body .center {
+  box-sizing: border-box;
+  margin-top: 28px;
+  padding: 0 48px 44px;
+  background: var(--ds-paper);
+  border: 1px solid var(--ds-outline-variant);
+  border-radius: 16px;
+  box-shadow: var(--ds-shadow-sm);
+
+  @media all and ($mobile) {
+    margin-top: 16px;
+    padding: 0 20px 28px;
+  }
+
+  // O Quartz separa conteúdo e afterBody com <hr>; aqui ele duplicava a borda do h2/da lista.
+  > hr {
+    display: none;
+  }
+}
+
+.page > #quartz-body .page-header {
+  margin-top: 0;
+
+  header {
+    margin: 0 -48px 32px;
+    padding: 18px 48px;
+    background: transparent;
+    border-bottom: 1px solid var(--ds-outline-variant);
+    border-radius: 16px 16px 0 0;
+
+    @media all and ($mobile) {
+      margin: 0 -20px 20px;
+      padding: 12px 20px;
+    }
+  }
+}
+
+/* Barely-there UI: barra de busca limpa em pílula */
+.search {
+  flex: 1;
+  max-width: none;
+
+  & > .search-button {
+    width: 100%;
+    height: 46px;
+    padding: 0 18px;
+    gap: 10px;
+    background: var(--ds-background);
+    border: 1px solid var(--ds-outline-variant);
+    border-radius: 999px;
+    color: var(--ds-on-surface-muted);
+    transition:
+      border-color 180ms var(--ds-ease),
+      background-color 180ms var(--ds-ease);
+
+    &:hover {
+      background: var(--ds-paper);
+      border-color: var(--ds-outline);
+    }
+
+    p {
+      flex: 1;
+      margin: 0;
+      font-size: 14.5px;
+      color: inherit;
+    }
+
+    svg {
+      flex: none;
+      opacity: 0.65;
+    }
+
+    &::after {
+      content: "Ctrl K";
+      padding: 4px 10px;
+      border: 1px solid var(--ds-outline-variant);
+      border-radius: 999px;
+      background: var(--ds-paper);
+      font: 500 11px/1 var(--font-mono);
+      letter-spacing: 0.04em;
+      color: var(--ds-on-surface-variant);
+    }
+  }
+}
+
+/* Modal de busca unificado, limpo e acessível (identidade LOGIX Esh — Modo Claro). */
+.search > .search-container {
+  backdrop-filter: blur(6px);
+  background: rgba(22, 18, 10, 0.45);
+  padding: 0 16px;
+  box-sizing: border-box;
+
+  & > .search-space {
+    width: min(1040px, 100%);
+    margin: min(9vh, 72px) auto 24px;
+    background: var(--ds-paper);
+    border: 1px solid var(--ds-outline);
+    border-radius: var(--ds-radius-lg);
+    box-shadow: var(--ds-shadow-lg);
+    overflow: hidden;
+
+    // Reseta o estilo padrão do Quartz que criava cartões soltos com vão transparente entre eles.
+    & > * {
+      margin: 0;
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+      background: transparent;
+    }
+
+    & > .search-header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 14px 10px 18px;
+      background: var(--ds-surface-container-lowest);
+      border-bottom: 1px solid var(--ds-outline-variant);
+
+      .search-header-icon {
+        flex: none;
+        width: 18px;
+        height: 18px;
+        color: var(--ds-on-surface-muted);
+      }
+
+      .search-bar {
+        flex: 1;
+        min-width: 0;
+        padding: 8px 4px;
+        border: 0;
+        background: transparent;
+        color: var(--ds-on-surface);
+        font-family: var(--font-body);
+        font-size: 16px;
+
+        &::placeholder {
+          color: var(--ds-on-surface-muted);
+        }
+
+        &:focus {
+          outline: none;
+        }
+
+        &::-webkit-search-cancel-button {
+          display: none;
+        }
+      }
+
+      .search-clear {
+        flex: none;
+        min-height: 30px;
+        padding: 0 10px;
+        border: 1px solid var(--ds-outline-variant);
+        border-radius: var(--ds-radius-sm);
+        background: var(--ds-surface-container-low);
+        color: var(--ds-on-surface-variant);
+        font: 600 12px/1 var(--font-body);
+        cursor: pointer;
+
+        &:hover {
+          background: var(--ds-surface-container);
+          color: var(--ds-on-surface);
+        }
+
+        &[hidden] {
+          display: none;
+        }
+      }
+
+      .search-close {
+        flex: none;
+        display: grid;
+        place-items: center;
+        width: 34px;
+        height: 34px;
+        border: 1px solid transparent;
+        border-radius: var(--ds-radius-sm);
+        background: transparent;
+        color: var(--ds-on-surface-variant);
+        font-size: 22px;
+        line-height: 1;
+        cursor: pointer;
+
+        &:hover {
+          background: var(--ds-surface-container-low);
+          border-color: var(--ds-outline-variant);
+          color: var(--ds-on-surface);
+        }
+      }
+    }
+
+    & > .search-status {
+      padding: 7px 18px;
+      background: var(--ds-surface-container-low);
+      border-bottom: 1px solid var(--ds-outline-variant);
+      color: var(--ds-on-surface-variant);
+      font-size: 12.5px;
+      font-weight: 600;
+
+      &:empty {
+        display: none;
+      }
+    }
+
+    & > .search-empty-hint {
+      padding: 28px 24px;
+      color: var(--ds-on-surface-variant);
+      font-size: 14.5px;
+      line-height: 1.55;
+
+      p {
+        margin: 0;
+      }
+
+      &[hidden] {
+        display: none;
+      }
+    }
+
+    & > .search-layout {
+      border: 0;
+
+      & > div {
+        height: min(64vh, 560px);
+        border-radius: 0;
+      }
+
+      &[data-preview] > .results-container {
+        flex: 0 0 min(38%, 360px);
+        border-right: 1px solid var(--ds-outline-variant);
+      }
+
+      & .highlight {
+        background: #ffe8a3;
+        color: var(--ds-on-surface);
+        padding: 0 3px;
+        border-radius: 3px;
+      }
+
+      & > .results-container {
+        background: var(--ds-surface-container-low);
+
+        & .result-card {
+          padding: 13px 16px;
+          border-left: 3px solid transparent;
+          border-bottom: 1px solid var(--ds-outline-variant);
+          background: transparent;
+          color: var(--ds-on-surface);
+          text-decoration: none;
+
+          &:hover,
+          &:focus,
+          &.focus {
+            background: var(--ds-paper);
+            border-left-color: var(--ds-primary);
+          }
+
+          &:focus-visible {
+            outline: 2px solid var(--ds-focus);
+            outline-offset: -2px;
+          }
+
+          &.no-match {
+            border-left-color: transparent;
+            cursor: default;
+            padding: 24px 18px;
+
+            &:hover {
+              background: transparent;
+            }
+          }
+
+          .card-shelf {
+            display: inline-block;
+            margin-bottom: 4px;
+            color: var(--ds-on-surface-muted);
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+
+            &.is-admin {
+              padding: 1px 6px;
+              border-radius: var(--ds-radius-sm);
+              background: var(--ds-surface-container-high);
+              color: var(--ds-on-surface-variant);
+            }
+          }
+
+          & > h3.card-title {
+            margin: 0;
+            font-family: var(--font-body);
+            font-size: 14.5px;
+            font-weight: 700;
+            line-height: 1.35;
+            color: var(--ds-on-surface);
+          }
+
+          & > p.card-description {
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+            margin: 5px 0 0;
+            color: var(--ds-on-surface-variant);
+            font-size: 13px;
+            line-height: 1.45;
+          }
+        }
+      }
+
+      & > .preview-container {
+        padding: 20px 28px 28px;
+        background: var(--ds-paper);
+        scrollbar-width: thin;
+        scrollbar-color: var(--ds-outline) transparent;
+
+        // Prévia limpa: esconde trilha e botões de ação (PDF/Favoritar) que pertencem à página aberta.
+        .breadcrumb-container,
+        .gau-top-actions {
+          display: none;
+        }
+
+        .article-title {
+          margin: 0 0 12px;
+          font-size: 26px;
+        }
+
+        h2 {
+          margin-top: 1.4rem;
+          font-size: 20px;
+        }
+
+        h3 {
+          font-size: 17px;
+        }
+      }
+
+      @media all and ($mobile) {
+        &[data-preview] > .results-container {
+          flex: 0 0 100%;
+          border-right: 0;
+          max-height: 64vh;
+        }
+      }
+    }
+
+    & > .search-footer {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 18px;
+      padding: 9px 18px;
+      background: var(--ds-surface-container-low);
+      border-top: 1px solid var(--ds-outline-variant);
+      color: var(--ds-on-surface-muted);
+      font-size: 12px;
+
+      kbd {
+        padding: 2px 5px;
+        border: 1px solid var(--ds-outline-variant);
+        border-radius: var(--ds-radius-sm);
+        background: var(--ds-paper);
+        color: var(--ds-on-surface-variant);
+        font: 600 11px/1 var(--font-mono);
+      }
+
+      @media all and ($mobile) {
+        display: none;
+      }
+    }
+  }
+}
+
+.popover > .popover-inner {
+  width: 28rem;
+  max-height: 22rem;
+  padding: 18px 22px 20px;
+  background: var(--ds-paper);
+  border-color: var(--ds-outline-variant);
+  border-radius: var(--ds-radius-lg);
+  box-shadow: var(--ds-shadow-lg);
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--ds-on-surface);
+  scrollbar-width: thin;
+  scrollbar-color: var(--ds-outline) transparent;
+
+  // A prévia é um resumo: sem trilha de navegação nem botões de ação, e títulos menores.
+  .breadcrumb-container,
+  .gau-top-actions {
+    display: none;
+  }
+  .article-title {
+    margin-bottom: 4px;
+    font-size: 22px;
+  }
+  h2 {
+    margin: 18px 0 6px;
+    padding-bottom: 0;
+    border-bottom: 0;
+    font-size: 17px;
+  }
+  p,
+  li {
+    margin-block: 4px;
+  }
+}
+
+.breadcrumb-container {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+
+.article-title {
+  margin: 0 0 8px;
+  text-wrap: balance;
+  font-family: var(--font-display);
+  font-size: clamp(30px, 4vw, 42px);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  color: var(--ds-on-surface);
+}
+
+article {
+  font-size: 16.5px;
+  line-height: 1.65;
+
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    color: var(--ds-on-surface);
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+
+  p,
+  li {
+    text-wrap: pretty;
+  }
+
+  h2 {
+    margin-top: 2.2rem;
+    font-size: 26px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--ds-outline-variant);
+  }
+
+  h3 {
+    font-size: 20px;
+  }
+
+  p,
+  li {
+    color: var(--ds-on-surface);
+  }
+
+  strong {
+    color: var(--ds-on-surface);
+  }
+}
+
+a {
+  color: var(--ds-tertiary);
+}
+
+a.internal {
+  background: none;
+  padding: 0;
+  text-decoration: underline;
+  text-decoration-color: rgba(0, 97, 144, 0.35);
+  text-underline-offset: 3px;
+
+  &:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+code {
+  font-family: var(--font-mono);
+}
+
+p > code,
+li > code,
+td > code {
+  padding: 1px 6px;
+  background: var(--ds-surface-container);
+  border: 1px solid var(--ds-outline-variant);
+  border-radius: var(--ds-radius-sm);
+  color: var(--ds-on-surface);
+  font-size: 0.88em;
+}
+
+pre {
+  background: var(--ds-surface-container-low) !important;
+  border: 1px solid var(--ds-outline-variant);
+  border-radius: var(--ds-radius-md);
+}
+
+.clipboard-button {
+  background: var(--ds-paper);
+  border-color: var(--ds-outline-variant);
+}
+
+input[type="checkbox"].checkbox-toggle,
+li.task-list-item input[type="checkbox"] {
+  accent-color: var(--ds-primary);
+}
+
+// Checklist de leitura (não interativo): caixa nítida, sem o aspecto apagado de "desabilitado".
+li.task-list-item input[type="checkbox"]:disabled {
+  opacity: 1;
+  border-color: var(--ds-outline);
+  background-color: var(--ds-paper);
+}
+
+/* ───────────── Callouts ───────────── */
+
+.callout {
+  border-radius: var(--ds-radius-md);
+  border-width: 1px 1px 1px 4px;
+
+  &[data-callout="info"],
+  &[data-callout="note"] {
+    --color: var(--ds-tertiary);
+    --border: var(--ds-tertiary);
+    --bg: #eef5f9;
+  }
+
+  &[data-callout="warning"] {
+    --color: #8a5a00;
+    --border: #c88a1e;
+    --bg: rgba(201, 174, 120, 0.2);
+  }
+
+  &[data-callout="danger"] {
+    --color: var(--ds-error);
+    --border: var(--ds-error);
+    --bg: var(--ds-error-container);
+  }
+
+  &[data-callout="tip"],
+  &[data-callout="success"] {
+    --color: var(--ds-success);
+    --border: var(--ds-success);
+    --bg: #eef6ee;
+  }
+
+  // Conteúdo só para a TI: some do PDF do usuário final (scripts/pop/gerar-pdf.mjs).
+  &[data-callout="interno"] {
+    --color: #4a3f36;
+    --border: #6b5e53;
+    --bg: #f1eeea;
+
+    .callout-title {
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      font-size: 0.8em;
+    }
+  }
+
+  // Troubleshooting em accordion (> [!faq]- Sintoma): item neutro e compacto, o título é o erro exato.
+  &[data-callout="question"] {
+    --color: var(--ds-primary);
+    --border: var(--ds-outline-variant);
+    --bg: var(--ds-surface-container-lowest);
+    margin: 8px 0;
+
+    .callout-title {
+      padding: 12px 0;
+      cursor: pointer;
+    }
+  }
+
+  .callout-title {
+    font-weight: 700;
+  }
+}
+
+/* ───────────── Tabelas: Brutalismo Minimalista ───────────── */
+
+.data-table,
+article .table-container > table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+
+  th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 12px 14px;
+    background: var(--ds-surface-container-low);
+    border-bottom: 1.5px solid var(--ds-on-surface);
+    color: var(--ds-on-surface);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-align: left;
+    text-transform: uppercase;
+  }
+
+  td {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--ds-outline-variant);
+    vertical-align: top;
+  }
+
+  tbody tr:nth-child(even) td {
+    background: #faf8f3;
+  }
+
+  tbody tr:hover td {
+    background: #f2eee5;
+  }
+
+  .num {
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    font-size: 13px;
+  }
+}
+
+/* ───────────── Catálogo de softwares ───────────── */
+
+.gau-catalog {
+  margin-top: 8px;
+}
+
+.gau-catalog-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+}
+
+.gau-field {
+  display: grid;
+  gap: 6px;
+  flex: 1 1 130px;
+  min-width: 0;
+}
+
+.gau-field-grow {
+  flex: 3 1 220px;
+}
+
+.gau-field-label {
+  color: var(--ds-on-surface-variant);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.gau-input {
+  min-height: 44px;
+  padding: 0 12px;
+  background: var(--ds-surface-container-lowest);
+  border: 1px solid var(--ds-outline);
+  border-radius: var(--ds-radius-md);
+  color: var(--ds-on-surface);
+  font: inherit;
+  font-size: 15px;
+}
+
+textarea.gau-input {
+  padding: 10px 12px;
+  resize: vertical;
+}
+
+.gau-catalog-count {
+  margin: 14px 0 8px;
+  color: var(--ds-on-surface-muted);
+  font-size: 13px;
+}
+
+.gau-table-wrap {
+  max-height: 70vh;
+  overflow: auto;
+  border: 1px solid var(--ds-on-surface);
+  border-radius: 2px;
+}
+
+.gau-catalog-table {
+  .gau-cell-main {
+    width: 28%;
+  }
+
+  .gau-cell-install {
+    width: 40%;
+  }
+}
+
+.gau-cell-note {
+  display: block;
+  margin-top: 2px;
+  color: var(--ds-on-surface-muted);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.gau-cell-link {
+  display: inline-block;
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.gau-cell-install {
+  .gau-badge {
+    margin-bottom: 6px;
+  }
+}
+
+.gau-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: var(--ds-radius-sm);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+
+  &.is-yes {
+    background: rgba(31, 122, 85, 0.12);
+    color: var(--ds-success);
+  }
+
+  &.is-no {
+    background: var(--ds-surface-container-high);
+    color: var(--ds-on-surface-variant);
+  }
+}
+
+.gau-copy {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+
+  code {
+    flex: 1;
+    min-width: 0;
+    line-height: 1.5;
+    padding: 2px 6px;
+    background: var(--ds-surface-container);
+    border: 1px solid var(--ds-outline-variant);
+    border-radius: var(--ds-radius-sm);
+    color: var(--ds-on-surface);
+    font-size: 13px;
+    overflow-wrap: break-word;
+  }
+}
+
+.gau-copy-btn {
+  flex: none;
+  min-height: 32px;
+  padding: 0 10px;
+  background: transparent;
+  border: 1px solid var(--ds-outline);
+  border-radius: var(--ds-radius-sm);
+  color: var(--ds-on-surface);
+  font: 600 12px/1 var(--font-body);
+  cursor: pointer;
+
+  &:hover {
+    background: var(--ds-surface-container-low);
+  }
+}
+
+/* ───────────── Home: estantes (Bento Grid) ───────────── */
+
+.gau-shelves {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.gau-shelf {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  gap: 8px;
+  padding: 24px 24px 20px;
+  background: var(--ds-background);
+  border: 1px solid var(--ds-outline-variant);
+  border-radius: 20px;
+  box-shadow: none;
+  color: var(--ds-on-surface);
+  text-decoration: none;
+  transition:
+    border-color 200ms var(--ds-ease),
+    background-color 200ms var(--ds-ease),
+    transform 200ms var(--ds-ease);
+
+  &:hover {
+    transform: translateY(-2px);
+    background: var(--ds-paper);
+    border-color: var(--ds-outline);
+  }
+
+  .gau-shelf-number {
+    font-family: var(--font-display);
+    font-size: 38px;
+    font-style: italic;
+    font-weight: 500;
+    line-height: 1;
+    color: var(--ds-secondary);
+  }
+
+  .gau-shelf-title {
+    font-family: var(--font-display);
+    font-size: 24px;
+    font-weight: 600;
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+  }
+
+  .gau-shelf-description {
+    color: var(--ds-on-surface-variant);
+    font-size: 14px;
+    line-height: 1.5;
+  }
+
+  .gau-shelf-flag {
+    justify-self: start;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--ds-outline-variant);
+    background: var(--ds-surface-container-high);
+    color: var(--ds-on-surface-variant);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  &.is-admin {
+    background: var(--ds-surface-container-low);
+    border-style: dashed;
+  }
+
+  .gau-shelf-count {
+    margin-top: 10px;
+    padding-top: 12px;
+    border-top: 1px solid var(--ds-outline-variant);
+    color: var(--ds-secondary);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+}
+
+/* ───────────── Lista de guias da estante (página de pasta) ───────────── */
+
+.page-listing {
+  > p {
+    margin: 0;
+    color: var(--ds-on-surface-muted);
+    font-size: 14px;
+  }
+
+  ul.section-ul {
+    margin: 12px 0 0;
+    border-top: 1px solid var(--ds-outline-variant);
+  }
+
+  li.section-li {
+    margin: 0;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--ds-outline-variant);
+
+    & > .section {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas: "desc tags" "meta tags";
+      column-gap: 20px;
+      align-items: start;
+
+      & > .desc {
+        grid-area: desc;
+
+        h3 {
+          margin: 0;
+          font-size: 19px;
+        }
+      }
+
+      & > .meta {
+        grid-area: meta;
+        margin: 4px 0 0;
+        opacity: 1;
+        color: var(--ds-on-surface-muted);
+        font-size: 13px;
+      }
+
+      & > .tags {
+        grid-area: tags;
+        justify-content: flex-end;
+        max-width: 280px;
+        margin: 0;
+      }
+    }
+  }
+
+  .tag-link {
+    white-space: nowrap;
+  }
+}
+
+/* ───────────── Coluna direita ───────────── */
+
+.sidebar.right {
+  padding-top: 32px !important;
+  overflow-y: auto;
+  scrollbar-width: thin;
+
+  h3,
+  .toc-header h3,
+  .backlinks > h3 {
+    margin: 0 0 8px;
+    color: var(--ds-on-surface-muted);
+    font-family: var(--font-body);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+
+  .toc ul li > a {
+    color: var(--ds-on-surface-variant);
+    font-size: 14px;
+
+    &.in-view {
+      color: var(--ds-on-surface);
+      font-weight: 600;
+    }
+  }
+
+  .backlinks ul.overflow {
+    max-height: none;
+    overflow: visible;
+    mask-image: none;
+    -webkit-mask-image: none;
+  }
+
+  .backlinks ul li > a {
+    font-size: 14px;
+  }
+}
+
+.tags {
+  gap: 6px;
+
+  .tag-link {
+    padding: 3px 8px;
+    background: var(--ds-secondary-container);
+    border-radius: var(--ds-radius-sm);
+    color: var(--ds-on-surface);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+}
+
+/* ───────────── Rodapé do documento + reporte ───────────── */
+
+.page > #quartz-body .gau-page-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 18px 0 48px;
+  padding: 0 4px;
+}
+
+.gau-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin: 0;
+
+  dt {
+    color: var(--ds-on-surface-muted);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  dd {
+    margin: 2px 0 0;
+    font-size: 14px;
+    font-weight: 600;
+  }
+}
+
+.gau-btn-primary,
+.gau-btn-tertiary {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: var(--ds-radius-md);
+  font: 700 14px/1 var(--font-body);
+  cursor: pointer;
+  transition:
+    transform 120ms var(--ds-ease),
+    box-shadow 120ms var(--ds-ease),
+    background-color 120ms var(--ds-ease);
+}
+
+.gau-btn-primary {
+  background: var(--ds-primary);
+  border: 0;
+  box-shadow: 3px 3px 0 var(--ds-active-ink);
+  color: var(--ds-paper);
+
+  &:hover {
+    background: var(--ds-primary-dark);
+  }
+
+  &:active {
+    transform: translate(3px, 3px);
+    box-shadow: 0 0 0 var(--ds-active-ink);
+  }
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: progress;
+  }
+}
+
+.gau-btn-tertiary {
+  background: transparent;
+  border: 1px solid var(--ds-outline);
+  color: var(--ds-on-surface);
+
+  &:hover {
+    background: var(--ds-surface-container-low);
+  }
+}
+
+.gau-report {
+  width: min(520px, 92vw);
+  padding: 28px;
+  background: var(--ds-paper);
+  border: 1px solid var(--ds-outline-variant);
+  border-radius: var(--ds-radius-lg);
+  box-shadow: var(--ds-shadow-lg);
+  color: var(--ds-on-surface);
+
+  &::backdrop {
+    background: rgba(38, 29, 25, 0.5);
+  }
+
+  form {
+    display: grid;
+    gap: 14px;
+  }
+
+  h2 {
+    margin: 0;
+    font-family: var(--font-display);
+    font-size: 26px;
+  }
+
+  .gau-report-page {
+    margin: -8px 0 0;
+    color: var(--ds-on-surface-variant);
+    font-size: 14px;
+  }
+
+  .gau-report-status {
+    min-height: 1.2em;
+    margin: 0;
+    font-size: 14px;
+  }
+
+  .gau-report-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+}
+
+@media all and ($mobile) {
+  .gau-brand {
+    grid-template-columns: 38px auto;
+    column-gap: 10px;
+    padding: 0;
+    border: 0;
+
+    .gau-brand-seal {
+      width: 38px;
+      height: 38px;
+    }
+
+    .gau-brand-title {
+      font-size: 20px;
+      white-space: nowrap;
+    }
+
+    .gau-brand-eyebrow,
+    .gau-brand-subtitle {
+      display: none;
+    }
+  }
+
+  .gau-user {
+    margin: 0 0 0 auto;
+    padding: 0 16px 0 0;
+    border: 0;
+
+    // No mobile só cabem as ações; o perfil já se deduz pelo botão "Painel Admin".
+    .gau-user-id {
+      display: none;
+    }
+
+    .gau-user-actions {
+      gap: 6px;
+    }
+
+    .gau-user-link {
+      padding: 0 10px;
+      white-space: nowrap;
+    }
+  }
+
+  .search > .search-button::after {
+    display: none;
+  }
+
+  // Menu do Explorer aberto (painel claro): pastas em tinta, não no azul de link.
+  .page > #quartz-body .sidebar.left {
+    --secondary: var(--ds-on-surface);
+  }
+
+  .explorer .explorer-content {
+    padding-inline: 20px;
+  }
+
+  // Menu aberto: o painel cobre a barra, mas brasão e botão (agora um X) ficam por cima.
+  .sidebar.left .gau-brand {
+    position: relative;
+    z-index: 101;
+  }
+
+  .mobile-explorer {
+    .lucide-x {
+      display: none;
+      stroke: var(--darkgray);
+      fill: none;
+    }
+
+    &[aria-expanded="true"] {
+      .lucide-menu {
+        display: none;
+      }
+
+      .lucide-x {
+        display: block;
+      }
+    }
+  }
+
+  // Catálogo vira lista de cartões: 5 colunas não cabem em 360px.
+  .gau-table-wrap {
+    max-height: none;
+  }
+
+  .gau-catalog-table {
+    thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+
+    tbody,
+    tr,
+    td {
+      display: block;
+      width: auto !important;
+    }
+
+    tr[hidden] {
+      display: none;
+    }
+
+    tr {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px 16px;
+      padding: 14px;
+      border-bottom: 1px solid var(--ds-outline-variant);
+    }
+
+    tbody tr td,
+    tbody tr:nth-child(even) td,
+    tbody tr:hover td {
+      padding: 0;
+      border: 0;
+      background: none;
+    }
+
+    .gau-cell-main,
+    .gau-cell-install {
+      flex: 1 0 100%;
+    }
+
+    .gau-cell-install {
+      margin-top: 8px;
+    }
+
+    td[data-label]::before {
+      content: attr(data-label) ": ";
+      color: var(--ds-on-surface-muted);
+      font-size: 13px;
+    }
+  }
+}
+
+// Telas muito estreitas (≤ 380px): só o brasão; o nome volta a caber a partir de 381px.
+@media (max-width: 380px) {
+  .gau-brand .gau-brand-text {
+    display: none;
+  }
+}
+
+@media (pointer: coarse) {
+  .search > .search-button::after {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    transition: none !important;
+  }
+}
+
+// Texto só para leitor de tela (anúncios de status).
+.gau-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ───────────── Lightbox das imagens ───────────── */
+
+article img.gau-zoomable {
+  cursor: zoom-in;
+}
+
+.gau-lightbox {
+  width: 100vw;
+  max-width: 100vw;
+  height: 100vh;
+  max-height: 100vh;
+  padding: 24px;
+  border: 0;
+  background: rgba(20, 15, 12, 0.92);
+  color: #fff;
+
+  &[open] {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr) 64px;
+    align-items: center;
+    gap: 12px;
+  }
+
+  &::backdrop {
+    background: transparent;
+  }
+
+  // Posições explícitas: com 1 imagem os botões ficam ocultos e a figura não pode cair na coluna de 64px.
+  [data-lightbox-prev] {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  [data-lightbox-next] {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  figure {
+    grid-column: 2;
+    grid-row: 1;
+    display: grid;
+    gap: 12px;
+    justify-items: center;
+    margin: 0;
+    min-width: 0;
+  }
+
+  img {
+    max-width: 100%;
+    max-height: calc(100vh - 120px);
+    margin: 0;
+    border-radius: var(--ds-radius-md);
+    background: var(--ds-paper);
+    object-fit: contain;
+  }
+
+  figcaption {
+    display: flex;
+    gap: 16px;
+    max-width: min(900px, 100%);
+    font-size: 14px;
+    line-height: 1.4;
+    text-align: center;
+  }
+
+  .gau-lightbox-count {
+    flex: none;
+    color: rgba(255, 255, 255, 0.7);
+    font-variant-numeric: tabular-nums;
+  }
+
+  button {
+    width: 52px;
+    height: 52px;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    border-radius: 50%;
+    background: transparent;
+    color: #fff;
+    font-size: 30px;
+    line-height: 1;
+    cursor: pointer;
+
+    &:hover {
+      background: rgba(255, 255, 255, 0.14);
+    }
+  }
+
+  .gau-lightbox-close {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+  }
+}
+
+/* ───────────── Ações minimalistas no canto superior direito ───────────── */
+
+.gau-top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+  margin-bottom: 6px;
+}
+
+.gau-btn-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--ds-outline-variant);
+  border-radius: var(--ds-radius-sm);
+  background: transparent;
+  color: var(--ds-on-surface-variant);
+  font: 600 12px/1 var(--font-body);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 140ms var(--ds-ease),
+    border-color 140ms var(--ds-ease),
+    color 140ms var(--ds-ease);
+
+  svg {
+    flex: none;
+    opacity: 0.78;
+  }
+
+  &:hover {
+    background: var(--ds-surface-container-low);
+    border-color: var(--ds-outline);
+    color: var(--ds-on-surface);
+
+    svg {
+      opacity: 1;
+    }
+  }
+}
+
+.gau-btn-pdf.is-suporte:hover {
+  border-color: var(--ds-primary);
+  color: var(--ds-primary);
+  background: var(--ds-active-bg);
+}
+
+.gau-btn-pdf.is-usuario:hover {
+  border-color: var(--ds-tertiary);
+  color: var(--ds-tertiary);
+  background: #eef5f9;
+}
+
+.gau-btn-fav.is-active {
+  background: #fff8e6;
+  border-color: #d6a43c;
+  color: #7a4e00;
+
+  svg {
+    opacity: 1;
+    fill: var(--ds-gold);
+    stroke: #8a5a00;
+  }
+}
+
+/* ───────────── Lateral direita: painel rápido (Acordeão) ───────────── */
+
+.gau-side-panel {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+
+  &:not(:first-child) {
+    margin-top: 6px;
+    padding-top: 16px;
+    border-top: 1px solid var(--ds-outline-variant);
+  }
+}
+
+.gau-side-group {
+  min-width: 0;
+  overflow: hidden;
+
+  > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 6px;
+    border-radius: var(--ds-radius-sm);
+    color: var(--ds-on-surface-muted);
+    font-family: var(--font-mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    list-style: none;
+    cursor: pointer;
+    user-select: none;
+    transition:
+      color 150ms var(--ds-ease),
+      background-color 150ms var(--ds-ease);
+
+    &::-webkit-details-marker {
+      display: none;
+    }
+
+    &::after {
+      content: "›";
+      font-family: var(--font-body);
+      font-size: 15px;
+      line-height: 1;
+      color: var(--ds-on-surface-muted);
+      transition: transform 160ms var(--ds-ease);
+    }
+
+    &:hover {
+      color: var(--ds-on-surface);
+      background: var(--ds-surface-container-low);
+    }
+  }
+
+  &[open] > summary {
+    color: var(--ds-secondary);
+
+    &::after {
+      transform: rotate(90deg);
+      color: var(--ds-secondary);
+    }
+  }
+}
+
+.gau-panel-list {
+  min-width: 0;
+  max-width: 100%;
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
+
+  &[hidden] {
+    display: none;
+  }
+
+  li {
+    min-width: 0;
+    max-width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 0;
+  }
+
+  a {
+    flex: 1 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: var(--ds-radius-sm);
+    color: var(--ds-on-surface-variant);
+    font-size: 13px;
+    font-weight: 500;
+    text-decoration: none;
+    transition:
+      background-color 140ms var(--ds-ease),
+      color 140ms var(--ds-ease);
+
+    &:hover {
+      background: var(--ds-surface-container-low);
+      color: var(--ds-on-surface);
+    }
+  }
+}
+
+.gau-panel-item-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gau-panel-item-meta {
+  flex: none;
+  color: var(--ds-on-surface-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.gau-panel-remove {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--ds-radius-sm);
+  background: transparent;
+  color: var(--ds-on-surface-muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--ds-error-container);
+    color: var(--ds-error);
+  }
+}
+
+.gau-panel-empty {
+  margin: 4px 0 8px;
+  padding: 0 8px;
+  color: var(--ds-on-surface-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+
+  strong {
+    color: var(--ds-on-surface);
+    font-weight: 600;
+  }
+
+  &[hidden] {
+    display: none;
+  }
+}
+
+/* ───────────── Ações do rodapé: chamado e reporte/sugestão ───────────── */
+
+.gau-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.gau-report-group {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  legend {
+    padding: 0;
+    margin-bottom: 2px;
+  }
+}
+
+.gau-report-reasons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+
+  button {
+    padding: 0 12px;
+  }
+
+  button.is-suggestion {
+    border-color: var(--ds-tertiary);
+    color: var(--ds-tertiary);
+
+    &:hover {
+      background: #eef5f9;
+    }
+  }
+}
