@@ -1,0 +1,82 @@
+/* Tokens de Design — Palacio Docs (Tema Claro)
+ * Fonte única dos tokens visuais para o portal Quartz, /login e /admin.
+ * Personalize livremente as cores e fontes abaixo ao fazer fork do projeto.
+ */
+
+:root {
+  /* Paleta base */
+  --theme-bg: #faf8f3;
+  --theme-surface-1: #f2eee5;
+  --theme-surface-2: #ffffff;
+  --theme-surface-3: #efeadf;
+
+  --theme-fg: #16120a;
+  --theme-text-2: #4a443a;
+  --theme-text-3: #6b6457;
+  --theme-on-accent: #16120a;
+
+  --theme-accent: #c9ae78;
+  --theme-accent-hover: #bfa066;
+  --theme-accent-ink: #6e5d3a;
+  --theme-muted-accent: #a8936a;
+  --theme-muted-ink: #7a6438;
+
+  --theme-inv-bg: #000000;
+  --theme-inv-fg: #f5f3ee;
+
+  --theme-info: #3d6b7c;
+  --theme-success: #1f7a55;
+  --theme-warning: #8a5a12;
+  --theme-error: #b3402f;
+
+  /* Mapeamento semântico (--ds-*) */
+  --ds-background: var(--theme-bg);
+  --ds-paper: var(--theme-surface-2);
+  --ds-surface-container-lowest: var(--theme-surface-2);
+  --ds-surface-container-low: var(--theme-surface-1);
+  --ds-surface-container: var(--theme-surface-1);
+  --ds-surface-container-high: var(--theme-surface-3);
+
+  --ds-sidebar: var(--theme-inv-bg);
+  --ds-sidebar-ink: var(--theme-inv-fg);
+
+  --ds-on-surface: var(--theme-fg);
+  --ds-on-surface-variant: var(--theme-text-2);
+  --ds-on-surface-muted: var(--theme-text-3);
+
+  --ds-primary: var(--theme-accent);
+  --ds-primary-dark: var(--theme-accent-hover);
+  --ds-on-primary: var(--theme-on-accent);
+
+  --ds-secondary: var(--theme-accent-ink);
+  --ds-secondary-container: rgba(201, 174, 120, 0.22);
+  --ds-tertiary: var(--theme-info);
+  --ds-gold: #d9c7a1;
+
+  --ds-active-bg: rgba(201, 174, 120, 0.2);
+  --ds-active-edge: var(--theme-accent);
+  --ds-active-ink: var(--theme-fg);
+
+  --ds-outline: rgba(22, 18, 10, 0.22);
+  --ds-outline-variant: rgba(22, 18, 10, 0.12);
+  --ds-focus: var(--theme-accent-ink);
+
+  --ds-success: var(--theme-success);
+  --ds-warning: var(--theme-warning);
+  --ds-error: var(--theme-error);
+  --ds-error-container: rgba(179, 64, 47, 0.12);
+
+  /* Tipografia */
+  --font-display: "Cormorant Garamond", Georgia, "Times New Roman", serif;
+  --font-body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Raios e elevações */
+  --ds-radius-sm: 6px;
+  --ds-radius-md: 8px;
+  --ds-radius-lg: 12px;
+  --ds-shadow-sm: 0 1px 2px rgba(22, 18, 10, 0.06);
+  --ds-shadow-md: 0 6px 20px rgba(22, 18, 10, 0.08);
+  --ds-shadow-lg: 0 16px 40px rgba(22, 18, 10, 0.14);
+  --ds-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+}

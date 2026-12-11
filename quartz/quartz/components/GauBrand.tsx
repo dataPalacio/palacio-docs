@@ -18,7 +18,7 @@ const GauBrand: QuartzComponent = ({ fileData, displayClass }: QuartzComponentPr
     >
       <img
         class="gau-brand-seal"
-        src="/_assets/logix-logo.jpg"
+        src="/_assets/logo.jpg"
         alt="Palacio Docs"
         width={52}
         height={52}

@@ -2,7 +2,7 @@ import { QuartzConfig } from "./quartz/cfg"
 import * as Plugin from "./quartz/plugins"
 
 /**
- * Quartz 4 Configuration — Palacio Docs (LOGIX · Design System Esh — Modo Claro)
+ * Quartz 4 Configuration — Palacio Docs (Tema Claro)
  *
  * See https://quartz.jzhao.xyz/configuration for more information.
  */
@@ -25,7 +25,7 @@ const config: QuartzConfig = {
         body: "Inter",
         code: "JetBrains Mono",
       },
-      // Paleta LOGIX · Design System Esh (Modo Claro)
+      // Paleta principal (Tema Claro)
       colors: {
         lightMode: {
           light: "#faf8f3",

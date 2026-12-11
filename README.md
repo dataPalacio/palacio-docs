@@ -1,6 +1,6 @@
 # Palacio Docs
 
-Portal aberto de documentação técnica, guias operacionais e procedimentos padrão (POPs), construído com **Obsidian + Quartz 4 + Node.js (Express) + SQLite + Git local** e estilizado com a identidade visual **LOGIX · Design System Esh (Modo Claro)**.
+Portal aberto de documentação técnica, guias operacionais e procedimentos padrão (POPs), construído com **Obsidian + Quartz 4 + Node.js (Express) + SQLite + Git local**. Pronto para clonar, fazer fork e adaptar com a identidade visual da sua equipe.
 
 Projetado para equipes que escrevem em Markdown no Obsidian e precisam publicar uma base de conhecimento organizada, com controle de acesso por perfil, histórico de versões com rollback em 1 clique, catálogo filtrável via CSV, reportes de desatualização e exportação de procedimentos em PDF.
 
@@ -33,32 +33,32 @@ A documentação do projeto segue o padrão [Diátaxis](https://diataxis.fr/), o
 
 ---
 
-## Identidade Visual — LOGIX · Design System Esh (Modo Claro)
+## Identidade Visual e Personalização
 
-A interface utiliza a paleta clara oficial da identidade LOGIX Esh (marfim, ébano quente e acentos em areia/bronze de alto contraste), centralizada em [`server/public/tokens-logix.css`](server/public/tokens-logix.css):
+A interface utiliza um tema claro de alto contraste (marfim, ébano quente, acentos em areia/bronze e barra lateral preta), centralizado em [`server/public/tokens.css`](server/public/tokens.css):
 
 | Token | Cor | Uso |
 | :--- | :--- | :--- |
-| `--logix-bg` | `#FAF8F3` | Fundo principal da página (marfim claro) |
-| `--logix-surface-1` | `#F2EEE5` | Superfícies secundárias e cabeçalhos de tabela |
-| `--logix-surface-2` | `#FFFFFF` | Cards, tabelas e modais |
-| `--logix-inv-bg` | `#000000` | Barra lateral esquerda e topo do painel admin |
-| `--logix-fg` | `#16120A` | Texto principal (ébano quente) |
-| `--logix-esh` | `#C9AE78` | Acento primário e CTAs |
-| `--logix-zahav` | `#BFA066` | Estado hover / pressionado |
-| `--logix-ink` | `#6E5D3A` | Links, foco e rótulos de destaque |
+| `--theme-bg` | `#FAF8F3` | Fundo principal da página |
+| `--theme-surface-1` | `#F2EEE5` | Superfícies secundárias e cabeçalhos de tabela |
+| `--theme-surface-2` | `#FFFFFF` | Cards, tabelas e modais |
+| `--theme-inv-bg` | `#000000` | Barra lateral esquerda e topo do painel admin |
+| `--theme-fg` | `#16120A` | Texto principal |
+| `--theme-accent` | `#C9AE78` | Acento primário e CTAs |
+| `--theme-accent-hover` | `#BFA066` | Estado hover / pressionado |
+| `--theme-accent-ink` | `#6E5D3A` | Links, foco e rótulos de destaque |
 
 **Tipografia:** `Cormorant Garamond` (títulos e display), `Inter` (interface e leitura) e `JetBrains Mono` (código e comandos), configuradas em [`server/public/fonts.css`](server/public/fonts.css).
 
-**Arquitetura de layout (LOGIX Esh):**
+**Arquitetura de layout:**
 - **Editorial Suíço** nos artigos e páginas de leitura.
 - **Bento Grid** nas estantes da página inicial.
 - **Barely-there UI** na barra de busca (`Ctrl+K`), painel lateral direito recolhível (*Favoritos*, *Recentes*, *Atualizados*) e ações de leitura.
 - **Brutalismo Minimalista** nas tabelas do Catálogo CSV e do Painel Admin.
 
-Para personalizar com a sua própria marca:
-1. Substitua [`server/public/logix-logo.jpg`](server/public/logix-logo.jpg) pelo logotipo da sua equipe.
-2. Ajuste as variáveis de cor e fonte em [`server/public/tokens-logix.css`](server/public/tokens-logix.css) e [`quartz/quartz.config.ts`](quartz/quartz.config.ts).
+Para personalizar com a sua própria marca após clonar ou fazer fork:
+1. Substitua [`server/public/logo.jpg`](server/public/logo.jpg) pelo logotipo da sua equipe.
+2. Ajuste as variáveis de cor e fonte em [`server/public/tokens.css`](server/public/tokens.css) e [`quartz/quartz.config.ts`](quartz/quartz.config.ts).
 3. Atualize o cabeçalho do PDF em [`scripts/pop/gerar-pdf.mjs`](scripts/pop/gerar-pdf.mjs).
 
 ---
@@ -130,7 +130,7 @@ palacio-docs/
 │   ├── build.mjs               # Compilação isolada dos perfis Leitor (n1) e Admin
 │   └── pop/gerar-pdf.mjs       # Gerador de PDFs a partir de POPs em Markdown
 ├── server/
-│   ├── public/                 # Tokens LOGIX Esh, fontes, CSS, JS e marca SVG
+│   ├── public/                 # Tokens de design, fontes, CSS, JS e logotipo
 │   ├── routes/                 # Rotas de autenticação, admin e reportes
 │   ├── services/               # Autenticação, publicação Git e revisão vencida
 │   └── views/                  # Páginas de login e painel administrativo

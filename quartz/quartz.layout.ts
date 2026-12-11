@@ -1,7 +1,7 @@
 import { PageLayout, SharedLayout } from "./quartz/cfg"
 import * as Component from "./quartz/components"
 
-// Layout Palacio Docs (LOGIX Esh): sidebar escura com estantes + usuário, busca no topo, coluna direita de apoio.
+// Layout Palacio Docs: sidebar preta com estantes + usuário, busca no topo, coluna direita contextual.
 export const sharedPageComponents: SharedLayout = {
   head: Component.Head(),
   header: [Component.Search()],

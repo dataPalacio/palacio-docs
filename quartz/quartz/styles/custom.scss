@@ -2,7 +2,7 @@
 @use "./variables.scss" as *;
 // Fonte única dos tokens: o mesmo arquivo servido ao /login e ao /admin.
 // As fontes do portal são carregadas pelo Quartz via quartz.config.ts (fontOrigin: "googleFonts").
-@use "../../../server/public/tokens-logix";
+@use "../../../server/public/tokens";
 
 /* ───────────── Base ───────────── */
 
@@ -454,7 +454,7 @@ body {
   }
 }
 
-/* Modal de busca unificado, limpo e acessível (identidade LOGIX Esh — Modo Claro). */
+/* Modal de busca unificado, limpo e acessível. */
 .search > .search-container {
   backdrop-filter: blur(6px);
   background: rgba(22, 18, 10, 0.45);

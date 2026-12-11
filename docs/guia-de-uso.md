@@ -95,8 +95,8 @@ Você pode criar novos usuários, redefinir senhas ou desativar contas sem exclu
 
 ## Como personalizar marca, cores e logotipo
 
-- **Logotipo:** substitua `server/public/logix-logo.jpg` pela imagem da sua marca (preferencialmente quadrada; sobre a barra lateral preta, fundos escuros se integram automaticamente).
-- **Cores e tipografia:** edite as variáveis em `server/public/tokens-logix.css`, `server/public/fonts.css` e `quartz/quartz.config.ts`.
+- **Logotipo:** substitua `server/public/logo.jpg` pela imagem da sua marca (preferencialmente quadrada; sobre a barra lateral preta, fundos escuros se integram automaticamente).
+- **Cores e tipografia:** edite as variáveis em `server/public/tokens.css`, `server/public/fonts.css` e `quartz/quartz.config.ts`.
 - **Nome do portal:** ajuste `pageTitle` em `quartz/quartz.config.ts` e o título em `quartz/quartz/components/GauBrand.tsx`, `server/views/login.html` e `server/views/admin.html`.
 - **Cabeçalho do PDF:** edite `CABECALHO_TITULO`, `CABECALHO_SUBTITULO` e `RODAPE_MARCA` em `scripts/pop/gerar-pdf.mjs`.
 

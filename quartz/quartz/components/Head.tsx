@@ -84,7 +84,7 @@ export default (() => {
           </>
         )}
 
-        <link rel="icon" type="image/jpeg" href="/_assets/logix-logo.jpg" />
+        <link rel="icon" type="image/jpeg" href="/_assets/logo.jpg" />
         <meta name="description" content={description} />
         <meta name="generator" content="Quartz" />
 

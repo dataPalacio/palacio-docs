@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Gera o PDF de um POP (Markdown do Obsidian) com cabeçalho editorial Palacio Docs (LOGIX Esh).
+// Gera o PDF de um POP (Markdown do Obsidian) com cabeçalho editorial Palacio Docs.
 //
 // Uso:  node scripts/pop/gerar-pdf.mjs vault/00_Rascunhos/meu-pop.md [--saida <pasta>]
 //
@@ -26,7 +26,7 @@ import { marked } from 'marked';
 import puppeteer from 'puppeteer-core';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
-const MARCA = path.resolve(AQUI, '..', '..', 'server', 'public', 'logix-logo.jpg');
+const MARCA = path.resolve(AQUI, '..', '..', 'server', 'public', 'logo.jpg');
 
 // ---------- configuração do cabeçalho editorial (personalizável) ----------
 const CABECALHO_TITULO = 'PALACIO DOCS';

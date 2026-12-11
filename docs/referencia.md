@@ -97,7 +97,7 @@ catalogo: catalogo.csv
 
 ---
 
-## 6. Tokens de Design (`server/public/tokens-logix.css`)
+## 6. Tokens de Design (`server/public/tokens.css`)
 
 | Variável CSS | Valor | Uso principal |
 | :--- | :--- | :--- |

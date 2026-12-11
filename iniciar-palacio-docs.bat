@@ -4,7 +4,7 @@ title Palacio Docs — Servidor Local
 cd /d "%~dp0"
 
 echo ========================================================
-echo   Palacio Docs — Portal de Documentacao (LOGIX Esh)
+echo   Palacio Docs — Portal de Documentacao
 echo ========================================================
 echo.
 
