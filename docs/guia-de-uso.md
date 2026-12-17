@@ -38,10 +38,10 @@ Receitas práticas e diretas para realizar as tarefas do dia a dia no **Palacio 
 Se você já tem um texto em Markdown (por exemplo, exportado do Google Docs ou Notion) e prefere não configurar pastas ou YAML manualmente:
 
 1. Acesse o portal com uma conta **Admin** e abra **Painel Admin → Importar para Rascunho**.
-2. Selecione o arquivo `.md` (ou cole o conteúdo) e, se houver prints salvos à parte, selecione as imagens juntas. Imagens embutidas em base64 são extraídas automaticamente.
-3. Preencha título, resumo em 1 linha, responsável, público previsto (`Leitor (N1)` ou `Restrito Admin`), marque **tags já existentes** e selecione **documentos semelhantes** para criar a conexão em *Links Relacionados*.
-4. Clique em **Pré-visualizar conferência** para conferir os ajustes automáticos e eventuais alertas. *(Se a adaptação opcional via OpenRouter estiver habilitada no `.env`, você também verá o botão **Revisar e adaptar com IA** — desligado por padrão.)*
-5. Clique em **Salvar em Rascunhos**. O arquivo é gravado em `vault/00_Rascunhos/` (com imagens isoladas dos leitores comuns) e só aparece para todos após revisão, movimentação para `vault/01_Oficial/` e publicação pelo Painel Admin.
+2. Arraste seu arquivo `.md` e eventuais prints para a zona de envio (ou escolha um modelo pronto **POP** / **Guia**; também é possível colar prints com `Ctrl+V` no editor). Se o arquivo já tiver cabeçalho YAML, os campos são preenchidos automaticamente.
+3. Na coluna da esquerda, acompanhe a **Visualização formatada** (fiel ao visual do portal) em tempo real enquanto ajusta na coluna da direita: título, nome do arquivo (`slug`), resumo, responsável, público previsto (`Leitor N1` ou `Restrito Admin`), tags, documentos semelhantes e descrições das imagens.
+4. Clique em **Salvar em Rascunhos**. O arquivo é gravado em `vault/00_Rascunhos/` (com imagens isoladas dos leitores comuns) e aparece na lista **Rascunhos atuais**, onde você pode **Editar**, **Excluir** ou **Promover** diretamente para uma estante de `01_Oficial/` ou `02_Restrito_Admin/`.
+5. Depois de promover, clique em **Publicar atualização** na aba **Publicação & Versões** para levar as mudanças ao ar.
 
 ---
 

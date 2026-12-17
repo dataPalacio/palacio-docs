@@ -60,103 +60,139 @@
     </section>
 
     <section id="panel-import" role="tabpanel" aria-labelledby="tab-import" class="panel" hidden>
-      <form class="card import-form" data-import-form>
-        <div>
-          <p class="eyebrow">Novo rascunho seguro</p>
-          <h2 class="section-title">Importar documento Markdown</h2>
-          <p class="muted">O arquivo é padronizado automaticamente e salvo apenas em <code>00_Rascunhos/</code> (nunca vai direto para os leitores).</p>
+      <form class="import-workspace" data-import-form>
+        <!-- Coluna esquerda: entrada + visualização formatada / edição / YAML -->
+        <div class="card import-left">
+          <div class="import-dropzone" data-import-dropzone>
+            <div>
+              <p class="eyebrow">Novo rascunho seguro</p>
+              <p class="dropzone-title">Arraste aqui seu arquivo <code>.md</code> e prints — ou selecione abaixo</p>
+              <p class="field-hint">O arquivo é padronizado automaticamente e salvo apenas em <code>00_Rascunhos/</code> (nunca vai direto para os leitores).</p>
+            </div>
+            <div class="dropzone-actions">
+              <label class="btn-tertiary btn-sm file-trigger">
+                Escolher .md / imagens
+                <input type="file" accept=".md,.markdown,text/markdown,text/plain,image/png,image/jpeg,image/webp,image/gif" multiple data-import-files hidden>
+              </label>
+              <div class="template-triggers" data-import-templates></div>
+            </div>
+          </div>
+
+          <div class="view-switcher" role="tablist" aria-label="Modo de visualização do rascunho">
+            <button type="button" class="view-tab" data-view-mode="preview" aria-selected="true">Visualização formatada</button>
+            <button type="button" class="view-tab" data-view-mode="edit" aria-selected="false">Editar Markdown</button>
+            <button type="button" class="view-tab" data-view-mode="yaml" aria-selected="false">YAML final</button>
+            <span class="view-target-path" data-import-target-path>00_Rascunhos/novo-guia.md</span>
+          </div>
+
+          <div class="view-pane" data-pane="preview">
+            <div data-import-visual-preview></div>
+          </div>
+
+          <div class="view-pane" data-pane="edit" hidden>
+            <label class="field">
+              <span class="field-label">Conteúdo Markdown (dica: cole prints direto aqui com <code>Ctrl+V</code>)</span>
+              <textarea class="input input-textarea input-editor" name="markdown" rows="18" required placeholder="Cole aqui o texto em Markdown, arraste um arquivo .md acima ou escolha um modelo pronto…"></textarea>
+            </label>
+          </div>
+
+          <div class="view-pane" data-pane="yaml" hidden>
+            <p class="field-hint">Este é o arquivo final exato que será salvo em <code>00_Rascunhos/</code> (clique em <strong>Conferir no servidor</strong> para atualizar com a validação completa).</p>
+            <pre class="code-preview code-preview-tall" data-import-preview-md>Clique em "Conferir no servidor" para gerar o Markdown final com o cabeçalho YAML.</pre>
+          </div>
         </div>
 
-        <div class="import-files-grid">
-          <label class="field">
-            <span class="field-label">1. Arquivo Markdown (.md)</span>
-            <input class="input input-file" type="file" accept=".md,.markdown,text/markdown,text/plain" data-import-md-file>
-            <span class="field-hint">Ou cole o texto diretamente no campo abaixo.</span>
-          </label>
-          <label class="field">
-            <span class="field-label">2. Imagens do documento (opcional)</span>
-            <input class="input input-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple data-import-images>
-            <span class="field-hint" data-import-images-hint>Imagens embutidas no Markdown são extraídas automaticamente.</span>
-          </label>
-        </div>
+        <!-- Coluna direita: configuração de metadados, conexões, imagens e ações -->
+        <aside class="card import-right">
+          <div class="import-right-section">
+            <p class="eyebrow">Configurações do guia</p>
+            <label class="field">
+              <span class="field-label">Título do guia</span>
+              <input class="input" name="title" placeholder="Ex.: Software 2 — Como usar">
+            </label>
 
-        <label class="field">
-          <span class="field-label">Conteúdo Markdown</span>
-          <textarea class="input input-textarea" name="markdown" rows="7" required placeholder="Cole aqui o texto em Markdown ou selecione um arquivo .md acima…"></textarea>
-        </label>
+            <label class="field">
+              <span class="field-label">Nome do arquivo (slug)</span>
+              <div class="slug-row">
+                <input class="input input-mono" name="slug" placeholder="gerado-automaticamente">
+                <button class="btn-tertiary btn-sm" type="button" data-import-suggest-slug hidden>Usar disponível</button>
+              </div>
+              <span class="field-hint" data-import-slug-hint>Salvo em <code>00_Rascunhos/&lt;slug&gt;.md</code></span>
+            </label>
 
-        <div class="form-grid">
-          <label class="field">
-            <span class="field-label">Título do guia</span>
-            <input class="input" name="title" placeholder="Ex.: Software 2 — Como usar">
-          </label>
-          <label class="field">
-            <span class="field-label">Resumo em 1 linha</span>
-            <input class="input" name="description" placeholder="O que este guia ajuda a resolver?">
-          </label>
-          <label class="field">
-            <span class="field-label">Responsável</span>
-            <input class="input" name="responsavel" placeholder="Ex.: Equipe de Suporte">
-          </label>
-          <label class="field">
-            <span class="field-label">Público previsto</span>
-            <select class="input" name="nivel">
-              <option value="N1">Leitor (N1)</option>
-              <option value="Admin">Restrito Admin</option>
-            </select>
-          </label>
-        </div>
+            <label class="field">
+              <span class="field-label">Resumo em 1 linha</span>
+              <input class="input" name="description" placeholder="O que este guia ajuda a resolver?">
+            </label>
 
-        <div class="import-meta-grid">
-          <div class="field">
-            <label class="field-label" for="import-tags-input">Etiquetas (tags separadas por vírgula)</label>
-            <input id="import-tags-input" class="input" name="tags" placeholder="Ex.: software, procedimento, suporte">
+            <div class="form-grid-2">
+              <label class="field">
+                <span class="field-label">Responsável</span>
+                <input class="input" name="responsavel" placeholder="Ex.: Equipe de Suporte">
+              </label>
+              <label class="field">
+                <span class="field-label">Público previsto</span>
+                <select class="input" name="nivel">
+                  <option value="N1">Leitor (N1)</option>
+                  <option value="Admin">Restrito Admin</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div class="import-right-section">
+            <label class="field">
+              <span class="field-label">Etiquetas (tags separadas por vírgula)</span>
+              <input class="input" name="tags" placeholder="Ex.: software, procedimento, suporte">
+            </label>
             <div class="chip-group" data-import-tag-chips aria-label="Tags já usadas no portal"></div>
           </div>
 
-          <div class="field">
-            <span class="field-label">Conectar com documentos semelhantes (opcional)</span>
+          <div class="import-right-section">
+            <span class="field-label">Documentos semelhantes (Links Relacionados)</span>
+            <input class="input input-sm" type="search" placeholder="Filtrar guias oficiais…" data-import-related-filter>
             <div class="related-list" data-import-related-list></div>
-            <span class="field-hint">Os guias marcados entram em <em>Links Relacionados</em> e aparecem em <em>Documentações semelhantes</em>.</span>
           </div>
-        </div>
 
-        <div class="import-actions">
-          <label class="checkbox-inline" data-import-overwrite-wrap hidden>
-            <input type="checkbox" name="overwriteDraft" data-import-overwrite>
-            <span>Substituir rascunho existente com o mesmo nome</span>
-          </label>
-          <div class="import-buttons">
-            <button class="btn-tertiary" type="button" data-import-ai-btn hidden>Revisar e adaptar com IA</button>
-            <button class="btn-tertiary" type="button" data-import-preview-btn>Pré-visualizar conferência</button>
-            <button class="btn-primary" type="submit" data-import-commit-btn>Salvar em Rascunhos</button>
+          <div class="import-right-section">
+            <div class="section-inline-head">
+              <span class="field-label">Imagens anexadas</span>
+              <span class="field-hint" data-import-images-hint>Nenhuma selecionada</span>
+            </div>
+            <div class="thumbs-list" data-import-thumbs></div>
           </div>
-        </div>
-        <p class="feedback" data-import-feedback role="status"></p>
-      </form>
 
-      <div class="card import-result" data-import-preview-box hidden>
-        <div class="import-result-head">
-          <div>
-            <p class="eyebrow">Conferência automática</p>
-            <h3 class="section-title" data-import-preview-title>Prévia do rascunho</h3>
-          </div>
-          <code data-import-preview-path></code>
-        </div>
-        <div class="import-lists">
-          <div>
-            <p class="field-label">Ajustes aplicados automaticamente</p>
+          <div class="import-right-section import-audit-card" data-import-audit-card hidden>
+            <span class="field-label">Conferência automática</span>
             <ul class="audit-list" data-import-changes></ul>
-          </div>
-          <div>
-            <p class="field-label">Alertas e revisões sugeridas</p>
             <ul class="audit-list" data-import-alerts></ul>
           </div>
-        </div>
-        <details class="preview-details">
-          <summary>Ver Markdown final gerado (com cabeçalho YAML)</summary>
-          <pre class="code-preview" data-import-preview-md></pre>
-        </details>
+
+          <div class="import-right-footer">
+            <label class="checkbox-inline" data-import-overwrite-wrap hidden>
+              <input type="checkbox" name="overwriteDraft" data-import-overwrite>
+              <span>Substituir rascunho existente com o mesmo nome</span>
+            </label>
+            <div class="import-buttons-stack">
+              <button class="btn-primary" type="submit" data-import-commit-btn>Salvar em Rascunhos</button>
+              <div class="import-buttons-row">
+                <button class="btn-tertiary btn-sm" type="button" data-import-preview-btn>Conferir no servidor</button>
+                <button class="btn-tertiary btn-sm" type="button" data-import-ai-btn hidden>Adaptar com IA</button>
+                <button class="btn-tertiary btn-sm" type="button" data-import-clear-btn>Limpar</button>
+              </div>
+            </div>
+            <p class="feedback" data-import-feedback role="status"></p>
+          </div>
+        </aside>
+      </form>
+
+      <h2 class="section-title">Rascunhos atuais (<code>00_Rascunhos/</code>)</h2>
+      <p class="muted">Revise, edite novamente ou promova um rascunho para uma estante oficial/restrita. Após promover, publique na aba <strong>Publicação &amp; Versões</strong>.</p>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Guia</th><th>Público</th><th>Responsável</th><th>Revisão</th><th><span class="sr-only">Ações</span></th></tr></thead>
+          <tbody data-drafts-list></tbody>
+        </table>
       </div>
 
       <h2 class="section-title">Últimas importações</h2>
@@ -243,6 +279,23 @@
       <div class="modal-actions">
         <button class="btn-tertiary" type="button" data-password-cancel>Cancelar</button>
         <button class="btn-primary" type="submit">Salvar senha</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="card modal" data-promote-dialog aria-labelledby="promote-title">
+    <form method="dialog" data-promote-form>
+      <h2 id="promote-title" class="section-title">Promover rascunho</h2>
+      <p class="muted" data-promote-draft-label></p>
+      <label class="field">
+        <span class="field-label">Escolha a estante de destino</span>
+        <select class="input" name="destination" required data-promote-select></select>
+      </label>
+      <p class="field-hint">Mover o rascunho <strong>não publica automaticamente</strong>. Depois de promover, clique em <em>Publicar atualização</em> na aba Publicação &amp; Versões.</p>
+      <p class="feedback" data-promote-feedback role="status"></p>
+      <div class="modal-actions">
+        <button class="btn-tertiary" type="button" data-promote-cancel>Cancelar</button>
+        <button class="btn-primary" type="submit">Promover rascunho</button>
       </div>
     </form>
   </dialog>

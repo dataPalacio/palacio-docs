@@ -179,3 +179,51 @@ test("auditVault bloqueia documento oficial linkando rascunho mas trata aviso me
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("preserva tags/nivel do YAML quando formulário envia vazio, sugere slug livre e promove rascunho", () => {
+  const { dir, vault, db, user, importer } = setupVault()
+  try {
+    const mdComYaml = [
+      "---",
+      "title: Guia Administrativo Completo",
+      "description: Manual interno do painel.",
+      "tags:",
+      "  - admin",
+      "  - governanca",
+      "nivel: Admin",
+      "responsavel: Equipe Interna",
+      "ultima_revisao: 2026-12-01",
+      "---",
+      "",
+      "## Objetivo",
+      "Explicar o painel.",
+    ].join("\n")
+
+    const prev = importer.preview({ markdown: mdComYaml, tags: "" }, user)
+    assert.deepEqual(prev.frontmatter.tags, ["admin", "governanca"])
+    assert.equal(prev.frontmatter.nivel, "Admin")
+    assert.equal(prev.frontmatter.title, "Guia Administrativo Completo")
+
+    // Colisão com guia oficial devolve suggestedSlug livre
+    const col = importer.preview(
+      { markdown: "## Teste\nTexto.", title: "Como usar software 1", slug: "como-usar-software-1" },
+      user,
+    )
+    assert.equal(col.collision.exists, true)
+    assert.equal(col.suggestedSlug, "como-usar-software-1-v2")
+
+    // Salva rascunho, lê, promove para 01_Oficial/02-Guias-Tecnicos e verifica movimentação
+    const saved = importer.commit({ markdown: mdComYaml, tags: "" }, user)
+    assert.equal(saved.slug, "guia-administrativo-completo")
+    const lido = importer.readDraft(saved.slug)
+    assert.equal(lido.frontmatter.nivel, "Admin")
+
+    const promoted = importer.promoteDraft({ slug: saved.slug, destination: "01_Oficial/02-Guias-Tecnicos" })
+    assert.equal(promoted.to, "01_Oficial/02-Guias-Tecnicos/guia-administrativo-completo.md")
+    assert.ok(!existsSync(join(vault, "00_Rascunhos", "guia-administrativo-completo.md")))
+    assert.ok(existsSync(join(vault, "01_Oficial", "02-Guias-Tecnicos", "guia-administrativo-completo.md")))
+  } finally {
+    db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

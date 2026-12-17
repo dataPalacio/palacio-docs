@@ -165,6 +165,12 @@ export function adminRoutes(db, publisher, vaultPath, importer, aiAdapter) {
     })
     router.post("/api/admin/import/preview", importing((req) => importer.preview(req.body, req.user)))
     router.post("/api/admin/import/commit", importing((req) => importer.commit(req.body, req.user)))
+    router.get("/api/admin/drafts/:slug", importing((req) => importer.readDraft(req.params.slug)))
+    router.delete("/api/admin/drafts/:slug", importing((req) => importer.deleteDraft(req.params.slug)))
+    router.post(
+      "/api/admin/drafts/:slug/promote",
+      importing((req) => importer.promoteDraft({ slug: req.params.slug, destination: req.body?.destination })),
+    )
     router.post("/api/admin/import/ai-adapt", async (req, res, next) => {
       try {
         if (!aiAdapter?.enabled) {

@@ -233,4 +233,25 @@ test("importador web: restrito a admin, gera prévia sem gravar e salva rascunho
   const hist = await (await req("/api/admin/imports", { cookie: admin })).json()
   assert.equal(hist.length, 1)
   assert.equal(hist[0].slug, "guia-rapido")
+
+  // Ler rascunho salvo, promover para 02_Restrito_Admin e testar exclusão em outro rascunho
+  const lido = await req("/api/admin/drafts/guia-rapido", { cookie: admin })
+  assert.equal(lido.status, 200)
+  assert.equal((await lido.json()).slug, "guia-rapido")
+
+  const promo = await req("/api/admin/drafts/guia-rapido/promote", {
+    cookie: admin,
+    json: { destination: "02_Restrito_Admin" },
+  })
+  assert.equal(promo.status, 200)
+  assert.equal((await promo.json()).to, "02_Restrito_Admin/guia-rapido.md")
+
+  // Criar e excluir outro rascunho
+  await req("/api/admin/import/commit", {
+    cookie: admin,
+    json: { markdown: "# Rascunho Descartável\n\n## Teste\nOk.", description: "Temp", tags: "teste" },
+  })
+  const del = await req("/api/admin/drafts/rascunho-descartavel", { cookie: admin, method: "DELETE", json: {} })
+  assert.equal(del.status, 200)
+  assert.equal((await req("/api/admin/drafts/rascunho-descartavel", { cookie: admin })).status, 404)
 })

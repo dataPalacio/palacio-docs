@@ -354,11 +354,27 @@ export function auditVault(vaultPath) {
   return { blockingCount, warningCount, files }
 }
 
-/** Lista tags e guias já publicados em 01_Oficial/ para sugestões de conexão no importador. */
+/** Lista tags, estantes e guias já publicados em 01_Oficial/ para sugestões no importador. */
 export function listCatalog(vaultPath) {
   const dirOficial = join(vaultPath, "01_Oficial")
   const tagsSet = new Set()
   const guides = []
+  const shelves = []
+
+  if (existsSync(dirOficial)) {
+    for (const e of readdirSync(dirOficial, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))) {
+      if (!e.isDirectory() || e.name.startsWith(".")) continue
+      const idxPath = join(dirOficial, e.name, "index.md")
+      let label = e.name
+      if (existsSync(idxPath)) {
+        const { fm } = extrairFrontmatter(readFileSync(idxPath, "utf8"))
+        const title = lerCamposFrontmatter(fm).title
+        if (title) label = `${title} (${e.name})`
+      }
+      shelves.push({ id: `01_Oficial/${e.name}`, folder: e.name, label })
+    }
+  }
+  shelves.push({ id: "02_Restrito_Admin", folder: "02_Restrito_Admin", label: "Área Restrita Admin (02_Restrito_Admin)" })
 
   for (const full of caminharMd(dirOficial).sort()) {
     const rel = relative(dirOficial, full).split(sep).join("/")
@@ -383,5 +399,6 @@ export function listCatalog(vaultPath) {
   return {
     tags: [...tagsSet].sort((a, b) => a.localeCompare(b, "pt-BR")),
     guides: guides.sort((a, b) => a.title.localeCompare(b.title, "pt-BR")),
+    shelves,
   }
 }

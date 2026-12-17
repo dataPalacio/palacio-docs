@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, extname, join, relative, resolve } from "node:path"
 import { extrairFrontmatter, indexarVault, lerCamposFrontmatter, listCatalog, validateNoteContent } from "./validator.js"
@@ -99,6 +99,50 @@ function buscarColisao(vaultPath, slug) {
   return { exists: false, area: null, path: null, canOverwrite: false }
 }
 
+function sugerirSlugLivre(vaultPath, baseSlug) {
+  const limpo = baseSlug.replace(/-v\d+$/, "")
+  for (let n = 2; n < 100; n += 1) {
+    const cand = `${limpo}-v${n}`
+    if (!buscarColisao(vaultPath, cand).exists) return cand
+  }
+  return `${limpo}-${Date.now().toString().slice(-4)}`
+}
+
+function listarRascunhos(vaultPath) {
+  const dir = join(vaultPath, "00_Rascunhos")
+  if (!existsSync(dir)) return []
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isFile() && e.name.endsWith(".md") && e.name.toLowerCase() !== "index.md")
+    .map((e) => {
+      const full = join(dir, e.name)
+      const content = readFileSync(full, "utf8")
+      const { fm } = extrairFrontmatter(content)
+      const campos = lerCamposFrontmatter(fm)
+      const slug = basename(e.name, ".md")
+      return {
+        slug,
+        path: `00_Rascunhos/${e.name}`,
+        title: campos.title || slug,
+        description: campos.description || "",
+        nivel: campos.nivel || "N1",
+        responsavel: campos.responsavel || "",
+        ultima_revisao: campos.ultima_revisao || "",
+      }
+    })
+    .sort((a, b) => (b.ultima_revisao || "").localeCompare(a.ultima_revisao || "") || a.title.localeCompare(b.title, "pt-BR"))
+}
+
+function listarTemplates(vaultPath) {
+  const dir = join(vaultPath, "_templates")
+  const defs = [
+    { id: "pop", file: "template-pop.md", label: "Modelo POP (Procedimento)" },
+    { id: "guia", file: "template-guia.md", label: "Modelo Guia Técnico" },
+  ]
+  return defs
+    .filter((d) => existsSync(join(dir, d.file)))
+    .map((d) => ({ id: d.id, label: d.label, markdown: readFileSync(join(dir, d.file), "utf8") }))
+}
+
 function garantirDentroDoVault(vaultPath, destino) {
   const base = resolve(vaultPath)
   const alvo = resolve(destino)
@@ -147,7 +191,8 @@ function processarImagens({ corpo, slug, uploadedImages, vaultPath, changes }) {
         throw new ImportError(400, `Arquivo \`${origName}\` não é uma imagem válida (PNG, JPG, WebP ou GIF)`)
       }
       const savedName = proximoNome(extReal)
-      const registro = { originalName: origName, savedName, sizeBytes: buf.length, source: "upload", buffer: buf }
+      const alt = String(item?.alt ?? "").trim()
+      const registro = { originalName: origName, savedName, sizeBytes: buf.length, source: "upload", alt, buffer: buf }
       imagensExtraidas.push(registro)
       mapaEnviadas.set(origName.toLowerCase(), registro)
     }
@@ -210,7 +255,7 @@ function processarImagens({ corpo, slug, uploadedImages, vaultPath, changes }) {
     const reg = mapaEnviadas.get(cleanName)
     if (reg) {
       convertedLocalCount += 1
-      const desc = alt.trim() || `Captura de tela ${reg.originalName}`
+      const desc = reg.alt || alt.trim() || `Captura de tela ${reg.originalName}`
       return `![[${reg.savedName}|${desc}|560]]`
     }
     if (existsSync(join(dirAnexos, cleanName))) {
@@ -232,7 +277,7 @@ function processarImagens({ corpo, slug, uploadedImages, vaultPath, changes }) {
   const soltas = imagensExtraidas.filter((img) => img.source === "upload" && !usadasNoTexto.has(img.savedName.toLowerCase()))
   if (soltas.length > 0) {
     const bloco = soltas
-      .map((img) => `![[${img.savedName}|${img.originalName.replace(/\.[^.]+$/, "")}|560]]`)
+      .map((img) => `![[${img.savedName}|${img.alt || img.originalName.replace(/\.[^.]+$/, "")}|560]]`)
       .join("\n\n")
     texto = `${texto.trimEnd()}\n\n## Imagens Anexadas\n\n${bloco}\n`
     changes.push(`${soltas.length} imagem(ns) enviada(s) sem referência no texto adicionada(s) ao final para posicionamento`)
@@ -325,7 +370,8 @@ export function createImporter({ db, vaultPath, publisher }) {
     })
 
     const title = tituloExtraido || String(payload?.filename ?? "").replace(/\.md$/i, "").trim() || "Novo Guia"
-    const slug = normalizarSlug(payload?.slug || payload?.filename || title)
+    // Prioridade: slug explícito > título > nome do arquivo enviado (permite resolver conflito mudando slug ou título)
+    const slug = normalizarSlug(payload?.slug || title || payload?.filename)
     if (!slug) throw new ImportError(400, "Não foi possível gerar um nome de arquivo válido a partir do título")
 
     const description =
@@ -333,11 +379,12 @@ export function createImporter({ db, vaultPath, publisher }) {
       existentes.description ||
       `Guia operacional sobre ${title}.`
 
-    const rawTags = Array.isArray(payload?.tags)
+    const tagsFornecidas = Array.isArray(payload?.tags)
       ? payload.tags
-      : typeof payload?.tags === "string"
+      : typeof payload?.tags === "string" && payload.tags.trim()
         ? payload.tags.split(",")
-        : (existentes.tags ?? [])
+        : []
+    const rawTags = tagsFornecidas.length > 0 ? tagsFornecidas : (existentes.tags ?? [])
     const tags = [...new Set(rawTags.map(normalizarTag).filter(Boolean))]
     if (tags.length === 0) tags.push("geral")
 
@@ -368,6 +415,7 @@ export function createImporter({ db, vaultPath, publisher }) {
     const markdownFinal = montarMarkdownFinal(frontmatter, corpoComImagens)
     const targetPath = `00_Rascunhos/${slug}.md`
     const collision = buscarColisao(vaultPath, slug)
+    const suggestedSlug = collision.exists ? sugerirSlugLivre(vaultPath, slug) : slug
     const index = indexarVault(vaultPath)
     const validation = validateNoteContent({
       content: markdownFinal,
@@ -385,6 +433,7 @@ export function createImporter({ db, vaultPath, publisher }) {
 
     return {
       slug,
+      suggestedSlug,
       targetPath,
       frontmatter,
       markdown: markdownFinal,
@@ -397,7 +446,75 @@ export function createImporter({ db, vaultPath, publisher }) {
   }
 
   return {
-    catalog: () => ({ ...listCatalog(vaultPath), aiEnabled: false }),
+    catalog: () => ({
+      ...listCatalog(vaultPath),
+      drafts: listarRascunhos(vaultPath),
+      templates: listarTemplates(vaultPath),
+      aiEnabled: false,
+    }),
+
+    readDraft: (rawSlug) => {
+      const slug = normalizarSlug(rawSlug)
+      if (!slug || slug === "index") throw new ImportError(400, "Nome de rascunho inválido")
+      const full = garantirDentroDoVault(vaultPath, join(vaultPath, "00_Rascunhos", `${slug}.md`))
+      if (!existsSync(full)) throw new ImportError(404, "Rascunho não encontrado")
+      const markdown = readFileSync(full, "utf8")
+      const { fm } = extrairFrontmatter(markdown)
+      return { slug, path: `00_Rascunhos/${slug}.md`, markdown, frontmatter: lerCamposFrontmatter(fm) }
+    },
+
+    deleteDraft: (rawSlug) => {
+      if (publisher?.busy) throw new ImportError(409, "Há uma publicação em andamento. Aguarde concluir.")
+      const syncTemp = encontrarSyncTemp(vaultPath, vaultPath)
+      if (syncTemp.length > 0) throw new ImportError(409, "Sincronização em andamento no vault. Tente novamente.")
+      const slug = normalizarSlug(rawSlug)
+      if (!slug || slug === "index") throw new ImportError(400, "Nome de rascunho inválido")
+      const full = garantirDentroDoVault(vaultPath, join(vaultPath, "00_Rascunhos", `${slug}.md`))
+      if (!existsSync(full)) throw new ImportError(404, "Rascunho não encontrado")
+      rmSync(full)
+      return { ok: true, slug }
+    },
+
+    promoteDraft: ({ slug: rawSlug, destination }) => {
+      if (publisher?.busy) throw new ImportError(409, "Há uma publicação em andamento. Aguarde concluir.")
+      const syncTemp = encontrarSyncTemp(vaultPath, vaultPath)
+      if (syncTemp.length > 0) throw new ImportError(409, "Sincronização em andamento no vault. Tente novamente.")
+      const slug = normalizarSlug(rawSlug)
+      if (!slug || slug === "index") throw new ImportError(400, "Nome de rascunho inválido")
+      const origem = garantirDentroDoVault(vaultPath, join(vaultPath, "00_Rascunhos", `${slug}.md`))
+      if (!existsSync(origem)) throw new ImportError(404, "Rascunho não encontrado")
+
+      const catalog = listCatalog(vaultPath)
+      const destinoValido = catalog.shelves.find((s) => s.id === destination)
+      if (!destinoValido) throw new ImportError(400, "Estante de destino inválida")
+
+      const destinoRel = `${destinoValido.id}/${slug}.md`
+      const destinoAbs = garantirDentroDoVault(vaultPath, join(vaultPath, ...destinoRel.split("/")))
+      if (existsSync(destinoAbs)) {
+        throw new ImportError(409, `Já existe um documento em \`${destinoRel}\`. Renomeie o rascunho antes de promover.`)
+      }
+
+      let content = readFileSync(origem, "utf8")
+      // Se promovido para 02_Restrito_Admin, garante nivel: Admin no cabeçalho.
+      if (destinoValido.id === "02_Restrito_Admin" && /^nivel:\s*N1\s*$/m.test(content)) {
+        content = content.replace(/^nivel:\s*N1\s*$/m, "nivel: Admin")
+      }
+
+      const index = indexarVault(vaultPath)
+      const validation = validateNoteContent({ content, relPath: destinoRel, vaultPath, index })
+      if (validation.blocking.length > 0) {
+        throw new ImportError(
+          422,
+          `Corrija os erros graves antes de promover: ${validation.blocking.join("; ")}`,
+          { validation },
+        )
+      }
+
+      mkdirSync(garantirDentroDoVault(vaultPath, join(vaultPath, ...destinoValido.id.split("/"))), { recursive: true })
+      writeFileSync(destinoAbs, content, "utf8")
+      rmSync(origem)
+      return { ok: true, slug, from: `00_Rascunhos/${slug}.md`, to: destinoRel, warnings: validation.warnings }
+    },
 
     preview: (payload, user) => {
       const res = montarPrevia(payload, user)

@@ -101,6 +101,8 @@ catalogo: catalogo.csv
 | `/api/admin/import/preview` | `POST` | **Admin** | Simula a importação, normaliza o Markdown e devolve alertas sem gravar no disco. |
 | `/api/admin/import/commit` | `POST` | **Admin** | Grava o rascunho padronizado em `00_Rascunhos/` e as imagens em `_anexos/`. |
 | `/api/admin/import/ai-adapt` | `POST` | **Admin** | Adaptação opcional de rascunho via OpenRouter (retorna `503` quando desligada). |
+| `/api/admin/drafts/:slug` | `GET` / `DELETE` | **Admin** | Lê um rascunho de `00_Rascunhos/` para edição ou remove o arquivo. |
+| `/api/admin/drafts/:slug/promote` | `POST` | **Admin** | Valida e move um rascunho de `00_Rascunhos/` para uma estante de `01_Oficial/` ou `02_Restrito_Admin/`. |
 | `/api/admin/imports` | `GET` | **Admin** | Histórico recente de importações registradas no SQLite. |
 | `/api/admin/reports` | `GET` / `PATCH` | **Admin** | Lista e resolve reportes/sugestões. |
 | `/api/admin/users` | `GET` / `POST` / `PATCH` | **Admin** | Gerencia contas, perfis, status e senhas. |
