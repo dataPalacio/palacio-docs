@@ -1,6 +1,7 @@
-import { Router } from "express"
+import express, { Router } from "express"
 import { readFileSync } from "node:fs"
 import { hashPassword } from "../services/auth.js"
+import { ImportError } from "../services/importer.js"
 import { PublishError } from "../services/publisher.js"
 import { findStaleGuides } from "../services/stale.js"
 
@@ -9,7 +10,7 @@ const USERNAME = /^[a-z0-9._-]{3,32}$/
 const validPassword = (p) => typeof p === "string" && p.length >= 8 && p.length <= 256
 const id = (req) => (/^\d+$/.test(req.params.id) ? Number(req.params.id) : NaN)
 
-export function adminRoutes(db, publisher, vaultPath) {
+export function adminRoutes(db, publisher, vaultPath, importer) {
   const router = Router()
 
   router.get("/admin", (_req, res) => res.type("html").send(ADMIN_HTML))
@@ -18,6 +19,7 @@ export function adminRoutes(db, publisher, vaultPath) {
   router.use("/api/admin", (req, res, next) =>
     req.method === "GET" || req.is("application/json") ? next() : res.status(415).json({ error: "Envie JSON" }),
   )
+  router.use("/api/admin/import", express.json({ limit: "20mb" }))
 
   /* ── Usuários ── */
 
@@ -135,6 +137,34 @@ export function adminRoutes(db, publisher, vaultPath) {
   router.get("/api/admin/publish/preview", publishing(() => publisher.preview()))
   router.post("/api/admin/publish", publishing((req) => publisher.publish(req.user)))
   router.post("/api/admin/rollback/:id", publishing((req) => publisher.rollback(id(req), req.user)))
+
+  /* ── Importação para Rascunhos ── */
+
+  const importing = (action) => (req, res, next) => {
+    try {
+      res.json(action(req))
+    } catch (err) {
+      if (err instanceof ImportError) return res.status(err.status).json({ error: err.message, details: err.details })
+      next(err)
+    }
+  }
+
+  if (importer) {
+    router.get("/api/admin/import/catalog", importing(() => importer.catalog()))
+    router.get("/api/admin/imports", (_req, res) => {
+      res.json(
+        db
+          .prepare(
+            `SELECT i.id, i.slug, i.target_path, i.images_count, i.warnings_count, i.status, i.created_at, u.full_name AS imported_by
+             FROM imports i JOIN users u ON u.id = i.imported_by
+             ORDER BY i.id DESC LIMIT 30`,
+          )
+          .all(),
+      )
+    })
+    router.post("/api/admin/import/preview", importing((req) => importer.preview(req.body, req.user)))
+    router.post("/api/admin/import/commit", importing((req) => importer.commit(req.body, req.user)))
+  }
 
   return router
 }

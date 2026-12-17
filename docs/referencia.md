@@ -41,7 +41,7 @@ Documentação de consulta rápida sobre configurações, comandos, estrutura do
 | `01_Oficial/` | Sim | Sim | Estantes e guias publicados (vira a raiz do portal). |
 | `00_Rascunhos/` | **Não** | Sim | Notas em elaboração e revisão. |
 | `02_Restrito_Admin/` | **Não** | Sim | Documentação interna e guias administrativos. |
-| `_anexos/` | Sim | Sim | Imagens referenciadas nas notas (`![[arquivo.png\|alt\|largura]]`). |
+| `_anexos/` | Somente referenciados em `01_Oficial/` | Todos | Imagens referenciadas nas notas (`![[arquivo.png\|alt\|largura]]`), filtradas no build Leitor por `scripts/lib/anexos-oficiais.mjs`. |
 | `_pdf/` | Somente PDFs oficiais | Todos | PDFs exportados (`_pdf/rascunhos/` nunca é copiado para o perfil Leitor). |
 | `_templates/` | Não | Não | Modelos padrão ignorados pelo build do Quartz. |
 
@@ -88,9 +88,16 @@ catalogo: catalogo.csv
 | `/api/auth/me` | `GET` | Autenticado | Retorna `{ username, full_name, role }` do usuário logado. |
 | `/api/reports` | `POST` | Autenticado | Registra reporte de desatualização ou sugestão de melhoria. |
 | `/admin` | `GET` | **Admin** | Interface do Painel Administrativo. |
-| `/api/admin/deployments` | `GET` / `POST` | **Admin** | Lista histórico ou dispara nova publicação. |
-| `/api/admin/deployments/preview` | `GET` | **Admin** | Prévia dos arquivos alterados antes de publicar. |
-| `/api/admin/deployments/:id/rollback` | `POST` | **Admin** | Reverte o vault para um commit publicado anterior. |
+| `/api/admin/deployments` | `GET` | **Admin** | Lista histórico de publicações e estado do build. |
+| `/api/admin/deployments/:id/log` | `GET` | **Admin** | Retorna o log completo de uma publicação. |
+| `/api/admin/stale` | `GET` | **Admin** | Lista guias oficiais com revisão vencida (> 12 meses). |
+| `/api/admin/publish/preview` | `GET` | **Admin** | Prévia dos arquivos alterados e alertas da conferência automática antes de publicar. |
+| `/api/admin/publish` | `POST` | **Admin** | Dispara nova publicação (bloqueia se houver erro grave em `01_Oficial/`). |
+| `/api/admin/rollback/:id` | `POST` | **Admin** | Reverte o vault para um commit publicado anterior. |
+| `/api/admin/import/catalog` | `GET` | **Admin** | Lista tags e guias oficiais existentes para sugestão no importador. |
+| `/api/admin/import/preview` | `POST` | **Admin** | Simula a importação, normaliza o Markdown e devolve alertas sem gravar no disco. |
+| `/api/admin/import/commit` | `POST` | **Admin** | Grava o rascunho padronizado em `00_Rascunhos/` e as imagens em `_anexos/`. |
+| `/api/admin/imports` | `GET` | **Admin** | Histórico recente de importações registradas no SQLite. |
 | `/api/admin/reports` | `GET` / `PATCH` | **Admin** | Lista e resolve reportes/sugestões. |
 | `/api/admin/users` | `GET` / `POST` / `PATCH` | **Admin** | Gerencia contas, perfis, status e senhas. |
 | `/*` | `GET` | Autenticado | Serve `dist/build-n1` (Leitor) ou `dist/build-admin` (Admin). |

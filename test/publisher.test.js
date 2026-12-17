@@ -7,11 +7,16 @@ import { join } from "node:path"
 import { openDb } from "../server/db.js"
 import { createPublisher } from "../server/services/publisher.js"
 
+const INDEX_V1 = "---\ntitle: Início\ndescription: Portal\n---\n\nv1\n"
+const INDEX_V2 = "---\ntitle: Início\ndescription: Portal\n---\n\nv2\n"
+const GUIA_OK =
+  "---\ntitle: Guia\ndescription: Desc\ntags:\n  - geral\nnivel: N1\nresponsavel: Equipe\nultima_revisao: 2026-12-10\n---\n\n## Conteúdo\nTexto.\n"
+
 function setup({ build = async () => ({ ok: true, log: "ok" }) } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "palacio-docs-pub-"))
   const vault = join(dir, "vault")
   mkdirSync(join(vault, "01_Oficial"), { recursive: true })
-  writeFileSync(join(vault, "01_Oficial", "index.md"), "v1")
+  writeFileSync(join(vault, "01_Oficial", "index.md"), INDEX_V1)
   const db = openDb(join(dir, "test.db"), "admin-senha-123")
   const gitDir = join(dir, "vault.git")
   const user = db.prepare("SELECT * FROM users WHERE username = 'admin'").get()
@@ -39,13 +44,13 @@ test("reverter restaura conteúdo, apaga arquivos criados depois e preserva o es
   const { vault, user, publisher, log, db } = setup()
   const first = await publisher.publish(user)
 
-  writeFileSync(join(vault, "01_Oficial", "index.md"), "v2")
-  writeFileSync(join(vault, "01_Oficial", "novo.md"), "novo")
+  writeFileSync(join(vault, "01_Oficial", "index.md"), INDEX_V2)
+  writeFileSync(join(vault, "01_Oficial", "novo.md"), GUIA_OK)
   const second = await publisher.publish(user)
   writeFileSync(join(vault, "01_Oficial", "index.md"), "v3 não publicado")
 
   const back = await publisher.rollback(first.id, user)
-  assert.equal(readFileSync(join(vault, "01_Oficial", "index.md"), "utf8"), "v1")
+  assert.equal(readFileSync(join(vault, "01_Oficial", "index.md"), "utf8"), INDEX_V1)
   assert.ok(!existsSync(join(vault, "01_Oficial", "novo.md")))
   assert.equal(back.status, "success")
   assert.equal(db.prepare("SELECT status FROM deployments WHERE id = ?").get(second.id).status, "rolled_back")
@@ -96,7 +101,7 @@ test("build recebe a cópia do commit publicado, não a pasta ao vivo, e a cópi
   })
   vaultRef = vault
   await publisher.publish(user)
-  assert.equal(seen, "v1")
+  assert.equal(seen, INDEX_V1)
   assert.ok(!existsSync(srcDir), "pasta temporária removida")
 })
 
@@ -110,12 +115,15 @@ test("cópia temporária é removida mesmo com build falhando", async () => {
 test("prévia lista inclusão, edição, remoção e movimentação sem criar commit nem publicação", async () => {
   const { vault, user, publisher, log, db } = setup()
   mkdirSync(join(vault, "00_Rascunhos"))
-  writeFileSync(join(vault, "00_Rascunhos", "guia.md"), "conteúdo do guia de teste\n".repeat(5))
-  writeFileSync(join(vault, "01_Oficial", "velho.md"), "velho")
+  writeFileSync(join(vault, "00_Rascunhos", "guia.md"), `${GUIA_OK}\n${"conteúdo do guia de teste\n".repeat(5)}`)
+  writeFileSync(join(vault, "01_Oficial", "velho.md"), GUIA_OK.replace("Texto.", "Conteúdo antigo que será removido."))
   await publisher.publish(user)
 
-  writeFileSync(join(vault, "01_Oficial", "index.md"), "v2")
-  writeFileSync(join(vault, "01_Oficial", "novo.md"), "novo")
+  writeFileSync(join(vault, "01_Oficial", "index.md"), INDEX_V2)
+  writeFileSync(
+    join(vault, "01_Oficial", "novo.md"),
+    "---\ntitle: Novo Procedimento Completo\ndescription: Guia totalmente distinto do anterior.\ntags:\n  - onboarding\n  - suporte\nnivel: N1\nresponsavel: Maria Silva\nultima_revisao: 2026-12-17\n---\n\n## Objetivo\nExplicar um fluxo completamente diferente.\n\n## Passos\n1. Primeiro passo inédito.\n2. Segundo passo inédito.\n3. Terceiro passo inédito.\n",
+  )
   rmSync(join(vault, "01_Oficial", "velho.md"))
   mkdirSync(join(vault, "01_Oficial", "05-POPs"))
   renameSync(join(vault, "00_Rascunhos", "guia.md"), join(vault, "01_Oficial", "05-POPs", "guia.md"))
@@ -139,4 +147,19 @@ test("prévia sem mudanças devolve lista vazia; antes da primeira publicação 
   assert.deepEqual(first.changes, [{ status: "A", path: "01_Oficial/index.md" }])
   await publisher.publish(user)
   assert.deepEqual((await publisher.preview()).changes, [])
+})
+
+test("publicação bloqueia erro grave em 01_Oficial, mas permite rascunho incompleto em 00_Rascunhos", async () => {
+  const { vault, user, publisher } = setup()
+  mkdirSync(join(vault, "00_Rascunhos"), { recursive: true })
+  writeFileSync(join(vault, "00_Rascunhos", "incompleto.md"), "sem frontmatter ainda")
+  // Erro apenas em rascunho não deve travar publicação oficial.
+  const ok = await publisher.publish(user)
+  assert.equal(ok.status, "success")
+
+  // Guia oficial apontando para rascunho deve bloquear com 422.
+  writeFileSync(join(vault, "01_Oficial", "vazamento.md"), `${GUIA_OK}\nVeja [[incompleto]].\n`)
+  const prev = await publisher.preview()
+  assert.ok(prev.audit.officialBlockingCount >= 1)
+  await assert.rejects(publisher.publish(user), { status: 422 })
 })

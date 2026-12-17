@@ -140,14 +140,48 @@ publishBtn.addEventListener("click", async () => {
   setBuilding(true, "Verificando mudanças…")
   publishFeedback.textContent = ""
   try {
-    const { changes } = await api("/api/admin/publish/preview")
+    const { changes, audit } = await api("/api/admin/publish/preview")
     const isAreaMove = (c) => c.status === "R" && area(c.from) !== area(c.path)
     const sorted = [...changes].sort((a, b) => isAreaMove(b) - isAreaMove(a))
     $("[data-preview-summary]").textContent = changes.length
       ? `${changes.length} arquivo(s) mudam em relação à versão no ar. Mudanças de área aparecem primeiro.`
       : "Nada mudou no vault desde a versão no ar. Publicar mesmo assim só recompila o portal."
     $("[data-preview-list]").replaceChildren(...sorted.map(changeItem))
-    $("[data-preview-confirm]").textContent = changes.length ? "Publicar" : "Publicar mesmo assim"
+
+    const auditBox = $("[data-preview-audit]")
+    const confirmBtn = $("[data-preview-confirm]")
+    const hasBlocking = (audit?.officialBlockingCount ?? 0) > 0
+    const hasWarnings = (audit?.warningCount ?? 0) > 0 || (audit?.blockingCount ?? 0) > 0
+    if (hasWarnings) {
+      auditBox.hidden = false
+      auditBox.classList.toggle("has-blocking", hasBlocking)
+      const items = []
+      for (const f of audit.files ?? []) {
+        for (const b of f.blocking) {
+          const isOficial = f.area === "01_Oficial"
+          items.push(h("li", { class: isOficial ? "is-blocking" : "is-warning" }, `${f.path}: ${b}`))
+        }
+        for (const w of f.warnings.slice(0, 3)) {
+          items.push(h("li", { class: "is-warning" }, `${f.path}: ${w}`))
+        }
+      }
+      auditBox.replaceChildren(
+        h(
+          "strong",
+          {},
+          hasBlocking
+            ? `Publicação bloqueada: ${audit.officialBlockingCount} erro(s) grave(s) em documento(s) oficial(is). Corrija antes de publicar.`
+            : `Conferência automática: ${audit.warningCount} aviso(s) encontrado(s) (não impedem a publicação).`,
+        ),
+        items.length ? h("ul", { class: "audit-list" }, ...items.slice(0, 12)) : null,
+      )
+    } else {
+      auditBox.hidden = true
+      auditBox.replaceChildren()
+    }
+
+    confirmBtn.disabled = hasBlocking
+    confirmBtn.textContent = hasBlocking ? "Corrija erros graves" : changes.length ? "Publicar" : "Publicar mesmo assim"
     setBuilding(false)
     previewDialog.showModal()
   } catch (err) {
@@ -352,9 +386,191 @@ pwForm.addEventListener("submit", async (e) => {
   }
 })
 
+/* ───── Importar para Rascunho ───── */
+
+const importForm = $("[data-import-form]")
+const importFeedback = $("[data-import-feedback]")
+const importPreviewBox = $("[data-import-preview-box]")
+const importMdFile = $("[data-import-md-file]")
+const importImagesInput = $("[data-import-images]")
+const importOverwriteWrap = $("[data-import-overwrite-wrap]")
+let uploadedImages = []
+let uploadedFilename = ""
+
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result ?? ""))
+    reader.onerror = () => reject(new Error(`Falha ao ler ${file.name}`))
+    reader.readAsDataURL(file)
+  })
+}
+
+importMdFile.addEventListener("change", async () => {
+  const file = importMdFile.files?.[0]
+  if (!file) return
+  uploadedFilename = file.name
+  importForm.markdown.value = await file.text()
+  if (!importForm.title.value.trim()) {
+    importForm.title.value = file.name.replace(/\.(md|markdown)$/i, "").replace(/[-_]+/g, " ")
+  }
+})
+
+importImagesInput.addEventListener("change", async () => {
+  const files = [...(importImagesInput.files ?? [])]
+  uploadedImages = await Promise.all(
+    files.map(async (f) => ({ name: f.name, dataBase64: await fileToBase64(f) })),
+  )
+  $("[data-import-images-hint]").textContent = files.length
+    ? `${files.length} imagem(ns) pronta(s) para envio.`
+    : "Imagens embutidas no Markdown são extraídas automaticamente."
+})
+
+function appendTagChip(tag) {
+  const atuais = importForm.tags.value
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean)
+  if (!atuais.includes(tag)) {
+    atuais.push(tag)
+    importForm.tags.value = atuais.join(", ")
+  }
+}
+
+async function loadImportCatalog() {
+  const [cat, me] = await Promise.all([api("/api/admin/import/catalog"), api("/api/auth/me")])
+  if (!importForm.responsavel.value.trim() && me?.full_name) {
+    importForm.responsavel.value = me.full_name
+  }
+  $("[data-import-tag-chips]").replaceChildren(
+    ...(cat.tags.length
+      ? cat.tags.map((tag) =>
+          h("button", { type: "button", class: "chip-btn", onclick: () => appendTagChip(tag) }, `+ ${tag}`),
+        )
+      : [h("span", { class: "field-hint" }, "Nenhuma tag cadastrada ainda.")]),
+  )
+  $("[data-import-related-list]").replaceChildren(
+    ...(cat.guides.length
+      ? cat.guides.map((g) =>
+          h(
+            "label",
+            { class: "related-item" },
+            h("input", { type: "checkbox", name: "related", value: g.slug }),
+            h("span", {}, g.title),
+          ),
+        )
+      : [h("span", { class: "field-hint" }, "Nenhum guia oficial encontrado ainda.")]),
+  )
+}
+
+async function loadImportsHistory() {
+  const rows = await api("/api/admin/imports")
+  $("[data-imports-history]").replaceChildren(
+    ...(rows.length
+      ? rows.map((r) =>
+          h(
+            "tr",
+            {},
+            h("td", { class: "num" }, formatDate(r.created_at)),
+            h("td", {}, h("code", {}, r.target_path)),
+            h("td", {}, r.imported_by),
+            h("td", { class: "num" }, String(r.images_count)),
+            h("td", { class: "num" }, String(r.warnings_count)),
+            h("td", {}, r.status === "success" ? badge("Rascunho salvo", "success") : badge("Falhou", "error")),
+          ),
+        )
+      : [h("tr", {}, h("td", { colspan: 6, class: "empty" }, "Nenhuma importação registrada ainda."))]),
+  )
+}
+
+function collectImportPayload() {
+  const related = [...importForm.querySelectorAll('input[name="related"]:checked')].map((el) => el.value)
+  return {
+    markdown: importForm.markdown.value,
+    filename: uploadedFilename,
+    title: importForm.title.value,
+    description: importForm.description.value,
+    tags: importForm.tags.value,
+    nivel: importForm.nivel.value,
+    responsavel: importForm.responsavel.value,
+    related,
+    images: uploadedImages,
+    overwriteDraft: $("[data-import-overwrite]").checked,
+  }
+}
+
+function renderImportPreview(data) {
+  importPreviewBox.hidden = false
+  $("[data-import-preview-title]").textContent = data.frontmatter.title
+  $("[data-import-preview-path]").textContent = data.targetPath
+  $("[data-import-preview-md]").textContent = data.markdown
+
+  $("[data-import-changes]").replaceChildren(
+    ...(data.changes.length ? data.changes.map((c) => h("li", {}, c)) : [h("li", {}, "Nenhum ajuste necessário.")]),
+  )
+
+  const alerts = []
+  if (data.collision?.exists) {
+    alerts.push(
+      h(
+        "li",
+        { class: "is-blocking" },
+        data.collision.canOverwrite
+          ? `Já existe um rascunho em ${data.collision.path}. Marque "Substituir rascunho existente" para sobrescrever.`
+          : `Já existe um documento com esse nome em ${data.collision.path}. Altere o título para evitar conflito.`,
+      ),
+    )
+  }
+  for (const b of data.validation.blocking) alerts.push(h("li", { class: "is-blocking" }, b))
+  for (const w of data.validation.warnings) alerts.push(h("li", { class: "is-warning" }, w))
+  if (alerts.length === 0) alerts.push(h("li", {}, "Nenhum erro ou aviso encontrado. Pronto para salvar em Rascunhos."))
+  $("[data-import-alerts]").replaceChildren(...alerts)
+
+  importOverwriteWrap.hidden = !(data.collision?.exists && data.collision?.canOverwrite)
+}
+
+$("[data-import-preview-btn]").addEventListener("click", async () => {
+  importFeedback.textContent = "Conferindo documento…"
+  importFeedback.dataset.tone = ""
+  try {
+    const data = await api("/api/admin/import/preview", { method: "POST", body: collectImportPayload() })
+    renderImportPreview(data)
+    importFeedback.textContent = "Prévia pronta. Revise os ajustes abaixo antes de salvar em Rascunhos."
+    importFeedback.dataset.tone = "success"
+  } catch (err) {
+    importFeedback.textContent = err.message
+    importFeedback.dataset.tone = "error"
+  }
+})
+
+importForm.addEventListener("submit", async (e) => {
+  e.preventDefault()
+  importFeedback.textContent = "Salvando rascunho…"
+  importFeedback.dataset.tone = ""
+  try {
+    const res = await api("/api/admin/import/commit", { method: "POST", body: collectImportPayload() })
+    importFeedback.textContent = `Rascunho salvo em ${res.targetPath} (${res.imagesSaved.length} imagem(ns)). Ele só vai para os leitores após revisão e publicação.`
+    importFeedback.dataset.tone = "success"
+    importForm.markdown.value = ""
+    importForm.title.value = ""
+    importForm.description.value = ""
+    importMdFile.value = ""
+    importImagesInput.value = ""
+    uploadedImages = []
+    uploadedFilename = ""
+    $("[data-import-overwrite]").checked = false
+    importOverwriteWrap.hidden = true
+    importPreviewBox.hidden = true
+    await loadImportsHistory()
+  } catch (err) {
+    importFeedback.textContent = err.message
+    importFeedback.dataset.tone = "error"
+  }
+})
+
 /* ───── Início ───── */
 
-Promise.all([loadDeployments(), loadStale(), loadReports(), loadUsers()]).catch((err) => {
+Promise.all([loadDeployments(), loadStale(), loadReports(), loadUsers(), loadImportCatalog(), loadImportsHistory()]).catch((err) => {
   publishFeedback.textContent = `Erro ao carregar o painel: ${err.message}`
   publishFeedback.dataset.tone = "error"
 })

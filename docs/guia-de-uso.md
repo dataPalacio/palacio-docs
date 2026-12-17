@@ -33,6 +33,18 @@ Receitas práticas e diretas para realizar as tarefas do dia a dia no **Palacio 
 
 ---
 
+## Como importar um documento Markdown pelo Painel Admin
+
+Se você já tem um texto em Markdown (por exemplo, exportado do Google Docs ou Notion) e prefere não configurar pastas ou YAML manualmente:
+
+1. Acesse o portal com uma conta **Admin** e abra **Painel Admin → Importar para Rascunho**.
+2. Selecione o arquivo `.md` (ou cole o conteúdo) e, se houver prints salvos à parte, selecione as imagens juntas. Imagens embutidas em base64 são extraídas automaticamente.
+3. Preencha título, resumo em 1 linha, responsável, público previsto (`Leitor (N1)` ou `Restrito Admin`), marque **tags já existentes** e selecione **documentos semelhantes** para criar a conexão em *Links Relacionados*.
+4. Clique em **Pré-visualizar conferência** para conferir os ajustes automáticos e eventuais alertas.
+5. Clique em **Salvar em Rascunhos**. O arquivo é gravado em `vault/00_Rascunhos/` (com imagens isoladas dos leitores comuns) e só aparece para todos após revisão, movimentação para `vault/01_Oficial/` e publicação pelo Painel Admin.
+
+---
+
 ## Como criar uma nova estante
 
 1. Crie uma subpasta em `vault/01_Oficial/` com prefixo numérico para controlar a ordem de exibição (ex.: `05-Rede-e-Acesso`).
