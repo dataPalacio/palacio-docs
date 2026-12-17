@@ -1,6 +1,7 @@
 import express, { Router } from "express"
 import { readFileSync } from "node:fs"
 import { hashPassword } from "../services/auth.js"
+import { AiError } from "../services/ai-adapter.js"
 import { ImportError } from "../services/importer.js"
 import { PublishError } from "../services/publisher.js"
 import { findStaleGuides } from "../services/stale.js"
@@ -10,7 +11,7 @@ const USERNAME = /^[a-z0-9._-]{3,32}$/
 const validPassword = (p) => typeof p === "string" && p.length >= 8 && p.length <= 256
 const id = (req) => (/^\d+$/.test(req.params.id) ? Number(req.params.id) : NaN)
 
-export function adminRoutes(db, publisher, vaultPath, importer) {
+export function adminRoutes(db, publisher, vaultPath, importer, aiAdapter) {
   const router = Router()
 
   router.get("/admin", (_req, res) => res.type("html").send(ADMIN_HTML))
@@ -150,7 +151,7 @@ export function adminRoutes(db, publisher, vaultPath, importer) {
   }
 
   if (importer) {
-    router.get("/api/admin/import/catalog", importing(() => importer.catalog()))
+    router.get("/api/admin/import/catalog", importing(() => ({ ...importer.catalog(), aiEnabled: Boolean(aiAdapter?.enabled) })))
     router.get("/api/admin/imports", (_req, res) => {
       res.json(
         db
@@ -164,6 +165,24 @@ export function adminRoutes(db, publisher, vaultPath, importer) {
     })
     router.post("/api/admin/import/preview", importing((req) => importer.preview(req.body, req.user)))
     router.post("/api/admin/import/commit", importing((req) => importer.commit(req.body, req.user)))
+    router.post("/api/admin/import/ai-adapt", async (req, res, next) => {
+      try {
+        if (!aiAdapter?.enabled) {
+          return res.status(503).json({ error: "Adaptação com IA está desligada no servidor." })
+        }
+        const adapted = await aiAdapter.adapt({
+          markdown: req.body?.markdown,
+          title: req.body?.title,
+          nivel: req.body?.nivel,
+          allowRestricted: req.body?.allowRestricted === true,
+          catalog: importer.catalog(),
+        })
+        res.json(adapted)
+      } catch (err) {
+        if (err instanceof AiError) return res.status(err.status).json({ error: err.message })
+        next(err)
+      }
+    })
   }
 
   return router

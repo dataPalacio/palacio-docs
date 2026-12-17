@@ -40,7 +40,7 @@ Se você já tem um texto em Markdown (por exemplo, exportado do Google Docs ou 
 1. Acesse o portal com uma conta **Admin** e abra **Painel Admin → Importar para Rascunho**.
 2. Selecione o arquivo `.md` (ou cole o conteúdo) e, se houver prints salvos à parte, selecione as imagens juntas. Imagens embutidas em base64 são extraídas automaticamente.
 3. Preencha título, resumo em 1 linha, responsável, público previsto (`Leitor (N1)` ou `Restrito Admin`), marque **tags já existentes** e selecione **documentos semelhantes** para criar a conexão em *Links Relacionados*.
-4. Clique em **Pré-visualizar conferência** para conferir os ajustes automáticos e eventuais alertas.
+4. Clique em **Pré-visualizar conferência** para conferir os ajustes automáticos e eventuais alertas. *(Se a adaptação opcional via OpenRouter estiver habilitada no `.env`, você também verá o botão **Revisar e adaptar com IA** — desligado por padrão.)*
 5. Clique em **Salvar em Rascunhos**. O arquivo é gravado em `vault/00_Rascunhos/` (com imagens isoladas dos leitores comuns) e só aparece para todos após revisão, movimentação para `vault/01_Oficial/` e publicação pelo Painel Admin.
 
 ---

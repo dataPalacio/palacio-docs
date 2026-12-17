@@ -9,14 +9,16 @@ import { adminRoutes } from "./routes/admin.js"
 import { reportRoutes } from "./routes/reports.js"
 import { createPublisher } from "./services/publisher.js"
 import { createImporter } from "./services/importer.js"
+import { createAiAdapter } from "./services/ai-adapter.js"
 
 const SqliteStore = makeSqliteStore(session)
 const TWELVE_HOURS = 12 * 60 * 60 * 1000
 
-export function createApp({ dbPath, distDir, sessionSecret, initialAdminPassword, vaultPath, gitDir, runBuild }) {
+export function createApp({ dbPath, distDir, sessionSecret, initialAdminPassword, vaultPath, gitDir, runBuild, aiConfig }) {
   const db = openDb(dbPath, initialAdminPassword)
   const publisher = createPublisher({ db, vaultPath, gitDir, runBuild })
   const importer = createImporter({ db, vaultPath, publisher })
+  const aiAdapter = createAiAdapter(aiConfig)
   const app = express()
   app.disable("x-powered-by")
 
@@ -46,7 +48,7 @@ export function createApp({ dbPath, distDir, sessionSecret, initialAdminPassword
 
   app.use(authRoutes(db, requireAuth))
   app.use(["/admin", "/api/admin"], requireAuth, requireAdmin)
-  app.use(adminRoutes(db, publisher, vaultPath, importer))
+  app.use(adminRoutes(db, publisher, vaultPath, importer, aiAdapter))
   app.use("/api/reports", requireAuth)
   app.use(reportRoutes(db))
   app.use("/api", (_req, res) => res.status(404).json({ error: "Rota inexistente" }))

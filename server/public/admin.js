@@ -439,6 +439,7 @@ function appendTagChip(tag) {
 
 async function loadImportCatalog() {
   const [cat, me] = await Promise.all([api("/api/admin/import/catalog"), api("/api/auth/me")])
+  $("[data-import-ai-btn]").hidden = !cat.aiEnabled
   if (!importForm.responsavel.value.trim() && me?.full_name) {
     importForm.responsavel.value = me.full_name
   }
@@ -528,6 +529,45 @@ function renderImportPreview(data) {
 
   importOverwriteWrap.hidden = !(data.collision?.exists && data.collision?.canOverwrite)
 }
+
+$("[data-import-ai-btn]").addEventListener("click", async () => {
+  const payload = collectImportPayload()
+  let allowRestricted = false
+  if (payload.nivel === "Admin") {
+    const ok = confirm(
+      "Este guia está marcado como Restrito Admin.\n\nO texto (sem imagens) será enviado para a API externa do OpenRouter para revisão. Deseja continuar?",
+    )
+    if (!ok) return
+    allowRestricted = true
+  }
+  const aiBtn = $("[data-import-ai-btn]")
+  aiBtn.disabled = true
+  importFeedback.textContent = "Revisando e adaptando conteúdo com IA…"
+  importFeedback.dataset.tone = ""
+  try {
+    const adapted = await api("/api/admin/import/ai-adapt", {
+      method: "POST",
+      body: { markdown: payload.markdown, title: payload.title, nivel: payload.nivel, allowRestricted },
+    })
+    if (adapted.title) importForm.title.value = adapted.title
+    if (adapted.description) importForm.description.value = adapted.description
+    if (adapted.tags?.length) importForm.tags.value = adapted.tags.join(", ")
+    if (adapted.markdown) importForm.markdown.value = adapted.markdown
+    const suggested = new Set(adapted.related ?? [])
+    importForm.querySelectorAll('input[name="related"]').forEach((el) => {
+      if (suggested.has(el.value)) el.checked = true
+    })
+    const preview = await api("/api/admin/import/preview", { method: "POST", body: collectImportPayload() })
+    renderImportPreview(preview)
+    importFeedback.textContent = `Adaptação com IA (${adapted.model}) concluída. Revise abaixo antes de salvar em Rascunhos.`
+    importFeedback.dataset.tone = "success"
+  } catch (err) {
+    importFeedback.textContent = err.message
+    importFeedback.dataset.tone = "error"
+  } finally {
+    aiBtn.disabled = false
+  }
+})
 
 $("[data-import-preview-btn]").addEventListener("click", async () => {
   importFeedback.textContent = "Conferindo documento…"

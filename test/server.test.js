@@ -213,6 +213,7 @@ test("importador web: restrito a admin, gera prévia sem gravar e salva rascunho
   const cat = await req("/api/admin/import/catalog", { cookie: admin })
   assert.equal(cat.status, 200)
   assert.equal((await cat.json()).aiEnabled, false)
+  assert.equal((await req("/api/admin/import/ai-adapt", { cookie: admin, json: { markdown: "## Oi" } })).status, 503)
 
   const prev = await req("/api/admin/import/preview", {
     cookie: admin,

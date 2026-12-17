@@ -15,6 +15,9 @@ Documentação de consulta rápida sobre configurações, comandos, estrutura do
 | `VAULT_PATH` | Não | `./vault` | Caminho absoluto ou relativo para a pasta do cofre Markdown. |
 | `BACKUP_DIR` | Só no backup | — | Pasta de destino usada por `scripts/backup.mjs`. |
 | `NAVEGADOR_PATH` | Não | Detecção automática | Caminho manual do executável do Edge/Chrome para `scripts/pop/gerar-pdf.mjs`. |
+| `OPENROUTER_ENABLED` | Não | `false` | Ativa o botão opcional **Revisar e adaptar com IA** no importador do Painel Admin (desligado por padrão). |
+| `OPENROUTER_API_KEY` | Só se IA ativa | — | Chave da API OpenRouter (mantida apenas no servidor). |
+| `OPENROUTER_MODEL` | Não | `openai/gpt-4o-mini` | Modelo usado na adaptação opcional com IA via OpenRouter. |
 
 ---
 
@@ -97,6 +100,7 @@ catalogo: catalogo.csv
 | `/api/admin/import/catalog` | `GET` | **Admin** | Lista tags e guias oficiais existentes para sugestão no importador. |
 | `/api/admin/import/preview` | `POST` | **Admin** | Simula a importação, normaliza o Markdown e devolve alertas sem gravar no disco. |
 | `/api/admin/import/commit` | `POST` | **Admin** | Grava o rascunho padronizado em `00_Rascunhos/` e as imagens em `_anexos/`. |
+| `/api/admin/import/ai-adapt` | `POST` | **Admin** | Adaptação opcional de rascunho via OpenRouter (retorna `503` quando desligada). |
 | `/api/admin/imports` | `GET` | **Admin** | Histórico recente de importações registradas no SQLite. |
 | `/api/admin/reports` | `GET` / `PATCH` | **Admin** | Lista e resolve reportes/sugestões. |
 | `/api/admin/users` | `GET` / `POST` / `PATCH` | **Admin** | Gerencia contas, perfis, status e senhas. |
