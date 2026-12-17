@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync 
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
 import { promisify } from "node:util"
+import { auditVault } from "./validator.js"
 
 const run = promisify(execFile)
 const LOG_LIMIT = 20_000
@@ -139,12 +140,25 @@ export function createPublisher({ db, vaultPath, gitDir, runBuild }) {
               return status === "R" ? { status, from: a, path: b } : { status, path: a }
             })
           : []
-        return { base: base === EMPTY_TREE ? null : base, changes }
+        const audit = auditVault(vaultPath)
+        const officialBlockingCount = audit.files
+          .filter((f) => f.area === "01_Oficial")
+          .reduce((acc, f) => acc + f.blocking.length, 0)
+        return { base: base === EMPTY_TREE ? null : base, changes, audit: { ...audit, officialBlockingCount } }
       }),
 
     publish: (user) =>
       withLock(async () => {
         validateVault()
+        const audit = auditVault(vaultPath)
+        const officialBlocking = audit.files.filter((f) => f.area === "01_Oficial" && f.blocking.length > 0)
+        if (officialBlocking.length > 0) {
+          const resumo = officialBlocking
+            .slice(0, 3)
+            .map((f) => `${f.path}: ${f.blocking[0]}`)
+            .join(" | ")
+          throw new PublishError(422, `Publicação bloqueada por erro grave em documento oficial: ${resumo}`)
+        }
         await ensureRepo()
         const commit = await snapshot(`Publicacao Palacio Docs - ${new Date().toISOString()} por ${user.username}`, user)
         return buildAndRecord({ commit, summary: `Publicação por ${user.full_name}`, user, status: "success" })

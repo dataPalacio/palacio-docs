@@ -8,13 +8,17 @@ import { authRoutes } from "./routes/auth.js"
 import { adminRoutes } from "./routes/admin.js"
 import { reportRoutes } from "./routes/reports.js"
 import { createPublisher } from "./services/publisher.js"
+import { createImporter } from "./services/importer.js"
+import { createAiAdapter } from "./services/ai-adapter.js"
 
 const SqliteStore = makeSqliteStore(session)
 const TWELVE_HOURS = 12 * 60 * 60 * 1000
 
-export function createApp({ dbPath, distDir, sessionSecret, initialAdminPassword, vaultPath, gitDir, runBuild }) {
+export function createApp({ dbPath, distDir, sessionSecret, initialAdminPassword, vaultPath, gitDir, runBuild, aiConfig }) {
   const db = openDb(dbPath, initialAdminPassword)
   const publisher = createPublisher({ db, vaultPath, gitDir, runBuild })
+  const importer = createImporter({ db, vaultPath, publisher })
+  const aiAdapter = createAiAdapter(aiConfig)
   const app = express()
   app.disable("x-powered-by")
 
@@ -25,7 +29,9 @@ export function createApp({ dbPath, distDir, sessionSecret, initialAdminPassword
   // Único conteúdo público: CSS/imagens da tela de login. Nada de dist/ antes do requireAuth.
   app.use("/_assets", express.static(join(import.meta.dirname, "public")))
 
-  app.use(express.json({ limit: "16kb" }))
+  // Limite global de 16kb; apenas a rota autenticada de importação Admin aceita payload maior para .md + imagens.
+  const smallJson = express.json({ limit: "16kb" })
+  app.use((req, res, next) => (req.path.startsWith("/api/admin/import") ? next() : smallJson(req, res, next)))
   app.use(express.urlencoded({ extended: false, limit: "16kb" }))
   app.use(
     session({
@@ -42,7 +48,7 @@ export function createApp({ dbPath, distDir, sessionSecret, initialAdminPassword
 
   app.use(authRoutes(db, requireAuth))
   app.use(["/admin", "/api/admin"], requireAuth, requireAdmin)
-  app.use(adminRoutes(db, publisher, vaultPath))
+  app.use(adminRoutes(db, publisher, vaultPath, importer, aiAdapter))
   app.use("/api/reports", requireAuth)
   app.use(reportRoutes(db))
   app.use("/api", (_req, res) => res.status(404).json({ error: "Rota inexistente" }))

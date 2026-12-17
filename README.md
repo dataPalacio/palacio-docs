@@ -22,7 +22,8 @@ A documentação do projeto segue o padrão [Diátaxis](https://diataxis.fr/), o
 - **Escrita simples em Obsidian (Markdown):** suporte a wikilinks (`[[nota]]`), callouts (`> [!tip]`, `> [!warning]`, `> [!danger]`, `> [!interno]`), tabelas e blocos de código com cópia rápida.
 - **Dois perfis isolados (`Leitor` e `Admin`):** o build compila duas versões separadas (`dist/build-n1` e `dist/build-admin`), garantindo que rascunhos (`00_Rascunhos`) e documentos restritos (`02_Restrito_Admin`) nunca vazem para leitores comuns.
 - **Painel Administrativo (`/admin`):**
-  - Publicação com prévia das alterações antes de ir ao ar.
+  - **Importar para Rascunho:** envio de arquivos Markdown (`.md`) + imagens pelo navegador com geração automática de YAML, extração de imagens base64, sugestão de tags e conexão com documentos semelhantes — salvando sempre em `00_Rascunhos/` (nunca publica automaticamente).
+  - Publicação com prévia das alterações e conferência automática de qualidade (bloqueando erros graves em documentos oficiais antes de ir ao ar).
   - Snapshots automáticos em Git local com **rollback** em 1 clique.
   - Monitoramento de guias com revisão vencida (> 12 meses).
   - Central de **Reportes & Sugestões** enviados pelos leitores no rodapé de cada página.
@@ -128,11 +129,14 @@ palacio-docs/
 ├── scripts/
 │   ├── backup.mjs              # Backup consistente do SQLite + bundle Git + vault
 │   ├── build.mjs               # Compilação isolada dos perfis Leitor (n1) e Admin
+│   ├── lib/
+│   │   ├── anexos-oficiais.mjs # Isolamento de imagens de rascunhos/restrito no build Leitor
+│   │   └── pdf-oficiais.mjs    # Isolamento de PDFs de rascunhos no build Leitor
 │   └── pop/gerar-pdf.mjs       # Gerador de PDFs a partir de POPs em Markdown
 ├── server/
 │   ├── public/                 # Tokens de design, fontes, CSS, JS e logotipo
-│   ├── routes/                 # Rotas de autenticação, admin e reportes
-│   ├── services/               # Autenticação, publicação Git e revisão vencida
+│   ├── routes/                 # Rotas de autenticação, admin, importação e reportes
+│   ├── services/               # Autenticação, importador, validador, publicação Git e revisão vencida
 │   └── views/                  # Páginas de login e painel administrativo
 ├── test/                       # Suíte de testes automatizados (node:test)
 ├── vault/                      # Cofre Obsidian de exemplo

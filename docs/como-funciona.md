@@ -42,7 +42,7 @@ O Palacio Docs separa **autoria**, **compilação** e **entrega** em camadas sim
 
 Em vez de esconder links via CSS ou JavaScript no navegador (o que permitiria que um leitor descobrisse rascunhos pela URL ou pela busca), o isolamento é feito **no momento do build**:
 
-- **`dist/build-n1` (perfil Leitor):** recebe apenas `01_Oficial/`, `_anexos/` e os PDFs de `_pdf/` cujos arquivos `.md` correspondentes já existam em `01_Oficial/` (filtrado por `scripts/lib/pdf-oficiais.mjs`).
+- **`dist/build-n1` (perfil Leitor):** recebe apenas `01_Oficial/`, as imagens de `_anexos/` efetivamente referenciadas por notas oficiais (filtrado por `scripts/lib/anexos-oficiais.mjs`) e os PDFs de `_pdf/` cujos arquivos `.md` correspondentes já existam em `01_Oficial/` (filtrado por `scripts/lib/pdf-oficiais.mjs`).
 - **`dist/build-admin` (perfil Admin):** inclui também `00_Rascunhos/` e `02_Restrito_Admin/`.
 - **Entrega segura:** em `server/app.js`, o middleware `requireAuth` verifica a sessão antes de servir qualquer arquivo de `dist/`, e direciona cada requisição exclusivamente para a pasta correspondente ao `req.user.role`.
 
@@ -63,7 +63,7 @@ Essa decisão existe porque muitas equipes sincronizam o `vault/` via serviços 
 Quando um administrador clica em **Publicar atualização** no Painel Admin (`server/services/publisher.js`):
 
 1. **Lock de concorrência:** impede duas publicações simultâneas (retorna HTTP `409` se já houver uma em andamento).
-2. **Validação:** verifica se `01_Oficial/index.md` existe e se não há arquivos temporários de sincronização/edição abertos.
+2. **Validação:** verifica se `01_Oficial/index.md` existe, se não há arquivos temporários de sincronização/edição abertos e executa a conferência automática (`server/services/validator.js`), exibindo avisos na prévia e bloqueando erros graves em documentos oficiais (como links apontando para rascunhos/área restrita ou cabeçalho YAML quebrado).
 3. **Snapshot Git:** registra um commit do estado atual do `vault/` em `server/data/vault.git`.
 4. **Build isolado:** exporta o commit exato para uma pasta temporária e compila `n1` e `admin` em `tmp/`.
 5. **Troca segura:** somente se **ambos** os perfis compilarem sem erro, `scripts/build.mjs` substitui `dist/build-n1` e `dist/build-admin`. Se o build falhar, o portal continua no ar com a versão anterior intacta.

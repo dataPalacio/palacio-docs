@@ -11,7 +11,15 @@ try {
   if (err.code !== "ENOENT") throw err
 }
 
-const { PORT = "8080", HOST = "0.0.0.0", SESSION_SECRET, INITIAL_ADMIN_PASSWORD } = process.env
+const {
+  PORT = "8080",
+  HOST = "0.0.0.0",
+  SESSION_SECRET,
+  INITIAL_ADMIN_PASSWORD,
+  OPENROUTER_ENABLED = "false",
+  OPENROUTER_API_KEY = "",
+  OPENROUTER_MODEL = "openai/gpt-4o-mini",
+} = process.env
 if (!SESSION_SECRET || SESSION_SECRET.length < 32 || SESSION_SECRET.startsWith("trocar")) {
   console.error("SESSION_SECRET ausente ou fraco no .env (mín. 32 caracteres aleatórios).")
   process.exit(1)
@@ -42,6 +50,11 @@ const { app } = createApp({
   // Histórico Git do vault junto do banco (fora do Google Drive) — mesmo backup que o SQLite.
   gitDir: join(ROOT, "server", "data", "vault.git"),
   runBuild,
+  aiConfig: {
+    enabled: OPENROUTER_ENABLED.toLowerCase() === "true",
+    apiKey: OPENROUTER_API_KEY,
+    model: OPENROUTER_MODEL,
+  },
 })
 app
   .listen(Number(PORT), HOST, () => console.log(`Palacio Docs em http://${HOST === "0.0.0.0" ? hostname() : HOST}:${PORT}`))

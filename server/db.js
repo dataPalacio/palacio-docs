@@ -33,6 +33,17 @@ CREATE TABLE IF NOT EXISTS deployments (
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (triggered_by) REFERENCES users(id)
 );
+CREATE TABLE IF NOT EXISTS imports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  slug TEXT NOT NULL,
+  target_path TEXT NOT NULL,
+  imported_by INTEGER NOT NULL,
+  images_count INTEGER NOT NULL DEFAULT 0,
+  warnings_count INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL CHECK(status IN ('success', 'failed')),
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (imported_by) REFERENCES users(id)
+);
 `
 
 export function openDb(path, initialAdminPassword) {

@@ -1,0 +1,348 @@
+// Renderizador visual seguro (sem innerHTML) para prévia fiel ao Palacio Docs no Painel Admin.
+
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag)
+  for (const [k, v] of Object.entries(props)) {
+    if (v !== false && v != null) node.setAttribute(k, v === true ? "" : String(v))
+  }
+  node.append(...children.filter((c) => c != null && c !== false))
+  return node
+}
+
+export function parseFrontmatterClient(raw) {
+  const text = String(raw ?? "")
+  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/)
+  if (!m) return { hasFm: false, title: "", description: "", tags: [], nivel: "", responsavel: "", body: text }
+  const fm = m[1]
+  const body = text.slice(m[0].length)
+  const scalar = (k) => {
+    const found = fm.match(new RegExp(`^${k}:[ \\t]*(.*)$`, "m"))
+    return found ? found[1].trim().replace(/^(["'])(.*)\1$/, "$2") : ""
+  }
+  const tags = []
+  const block = fm.match(/^tags:\s*\r?\n((?:[ \t]+-\s+.+\r?\n?)*)/m)
+  if (block) {
+    for (const item of block[1].matchAll(/^[ \t]+-\s+(.+)$/gm)) {
+      tags.push(item[1].trim().replace(/^(["'])(.*)\1$/, "$2"))
+    }
+  } else {
+    const inline = fm.match(/^tags:\s*\[([^\]]*)\]/m)
+    if (inline) {
+      for (const item of inline[1].split(",")) {
+        const clean = item.trim().replace(/^(["'])(.*)\1$/, "$2")
+        if (clean) tags.push(clean)
+      }
+    }
+  }
+  return {
+    hasFm: true,
+    title: scalar("title"),
+    description: scalar("description"),
+    tags,
+    nivel: scalar("nivel"),
+    responsavel: scalar("responsavel"),
+    body,
+  }
+}
+
+export function slugifyClient(text) {
+  return String(text ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\.md$/i, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80)
+}
+
+function resolveImageSrc(name, imageMap, base64Refs) {
+  const clean = String(name ?? "").trim()
+  if (/^data:image\//i.test(clean)) return clean
+  const ref = base64Refs.get(clean.toLowerCase())
+  if (ref) return ref
+  const base = clean.replace(/\\/g, "/").split("/").pop().toLowerCase()
+  if (imageMap.has(base)) return imageMap.get(base)
+  if (imageMap.has(clean.toLowerCase())) return imageMap.get(clean.toLowerCase())
+  if (/^https?:\/\//i.test(clean)) return clean
+  return `/_anexos/${encodeURIComponent(base)}`
+}
+
+function renderFigure(rawName, alt, width, imageMap, base64Refs) {
+  const src = resolveImageSrc(rawName, imageMap, base64Refs)
+  const img = el("img", {
+    src,
+    alt: alt || rawName,
+    class: "pv-img",
+    style: width ? `max-width:min(100%, ${Number(width)}px)` : false,
+  })
+  const fallback = el("span", { class: "pv-img-missing", hidden: true }, `Imagem não encontrada na prévia: ${rawName}`)
+  img.addEventListener("error", () => {
+    img.hidden = true
+    fallback.hidden = false
+  })
+  return el(
+    "figure",
+    { class: "pv-figure" },
+    img,
+    fallback,
+    alt ? el("figcaption", { class: "pv-caption" }, alt) : null,
+  )
+}
+
+function renderInline(text, imageMap, base64Refs) {
+  const nodes = []
+  const tokenRe =
+    /(!\[\[([^|\]]+)(?:\|([^|\]]*))?(?:\|(\d+))?\]\]|!\[([^\]]*)\]\[([^\]]+)\]|!\[([^\]]*)\]\(([^)\s]+)\)|\[\[([^\]\n]+)\]\]|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|`([^`\n]+)`|\*\*([^*\n]+)\*\*|\*([^*\n]+)\*)/g
+  let last = 0
+  let m
+  while ((m = tokenRe.exec(text)) !== null) {
+    if (m.index > last) nodes.push(text.slice(last, m.index))
+    if (m[2]) {
+      nodes.push(renderFigure(m[2], (m[3] ?? "").trim(), m[4], imageMap, base64Refs))
+    } else if (m[6]) {
+      nodes.push(renderFigure(m[6].trim(), (m[5] ?? "").trim(), null, imageMap, base64Refs))
+    } else if (m[8]) {
+      nodes.push(renderFigure(m[8].trim(), (m[7] ?? "").trim(), null, imageMap, base64Refs))
+    } else if (m[9]) {
+      const [alvo, alias] = m[9].split(/\\?\|/)
+      nodes.push(el("span", { class: "pv-wikilink", title: `Link interno: ${alvo.trim()}` }, (alias || alvo).trim()))
+    } else if (m[10] && m[11]) {
+      nodes.push(el("a", { href: m[11], target: "_blank", rel: "noopener noreferrer", class: "pv-extlink" }, m[10]))
+    } else if (m[12]) {
+      nodes.push(el("code", { class: "pv-code-inline" }, m[12]))
+    } else if (m[13]) {
+      nodes.push(el("strong", {}, m[13]))
+    } else if (m[14]) {
+      nodes.push(el("em", {}, m[14]))
+    }
+    last = tokenRe.lastIndex
+  }
+  if (last < text.length) nodes.push(text.slice(last))
+  return nodes
+}
+
+const CALLOUT_LABELS = {
+  tip: ["Dica", "tip"],
+  info: ["Informação", "info"],
+  note: ["Nota", "info"],
+  warning: ["Atenção", "warning"],
+  danger: ["Perigo", "danger"],
+  interno: ["Uso interno", "interno"],
+  faq: ["Dúvida frequente", "info"],
+}
+
+export function renderPortalPreview({
+  title,
+  description,
+  tags = [],
+  nivel = "N1",
+  responsavel = "",
+  markdown = "",
+  relatedTitles = [],
+  imageMap = new Map(),
+}) {
+  const parsed = parseFrontmatterClient(markdown)
+  const rawBody = parsed.body
+  const base64Refs = new Map()
+  const cleanBody = rawBody
+    .replace(/^\[([^\]]+)\]:\s*<?(data:image\/[a-z0-9+.-]+;base64,[A-Za-z0-9+/=\s]+)>?\s*$/gim, (_m, id, uri) => {
+      base64Refs.set(id.trim().toLowerCase(), uri.replace(/\s+/g, ""))
+      return ""
+    })
+    .replace(/\s*\{#[^}]*\}/g, "")
+
+  const h1Match = cleanBody.match(/^\s*#\s+(.+?)\s*$/m)
+  const displayTitle = title || parsed.title || (h1Match ? h1Match[1].trim() : "Sem título ainda")
+  const displayDesc = description || parsed.description || ""
+  const displayTags = tags.length ? tags : parsed.tags
+  const displayNivel = nivel || parsed.nivel || "N1"
+  const displayResp = responsavel || parsed.responsavel || "Equipe de Documentação"
+  const bodyWithoutH1 = h1Match ? cleanBody.replace(/^\s*#\s+.+?\s*\n?/, "") : cleanBody
+
+  const contentEl = el("div", { class: "pv-body" })
+  const lines = bodyWithoutH1.replace(/\r\n/g, "\n").split("\n")
+  let i = 0
+
+  while (i < lines.length) {
+    const line = lines[i]
+    if (!line.trim()) {
+      i += 1
+      continue
+    }
+
+    // Bloco de código cercado
+    const fence = line.match(/^(`{3,}|~{3,})(.*)$/)
+    if (fence) {
+      const char = fence[1][0]
+      const len = fence[1].length
+      const buf = []
+      i += 1
+      while (i < lines.length && !new RegExp(`^${char}{${len},}\\s*$`).test(lines[i])) {
+        buf.push(lines[i])
+        i += 1
+      }
+      i += 1
+      contentEl.append(el("pre", { class: "pv-pre" }, el("code", {}, buf.join("\n"))))
+      continue
+    }
+
+    // Títulos ##..####
+    const heading = line.match(/^(#{2,4})\s+(.+)$/)
+    if (heading) {
+      const tag = `h${heading[1].length}`
+      contentEl.append(el(tag, { class: `pv-${tag}` }, ...renderInline(heading[2].trim(), imageMap, base64Refs)))
+      i += 1
+      continue
+    }
+
+    // Callout Obsidian ou citação
+    const callout = line.match(/^>\s*\[!([a-zA-Z]+)\][+-]?\s*(.*)$/)
+    if (callout) {
+      const key = callout[1].toLowerCase()
+      const [defaultLabel, tone] = CALLOUT_LABELS[key] ?? [callout[1], "info"]
+      const customTitle = callout[2].trim() || defaultLabel
+      const quoteLines = []
+      i += 1
+      while (i < lines.length && /^>\s?/.test(lines[i])) {
+        quoteLines.push(lines[i].replace(/^>\s?/, ""))
+        i += 1
+      }
+      contentEl.append(
+        el(
+          "aside",
+          { class: `pv-callout pv-callout-${tone}` },
+          el("p", { class: "pv-callout-title" }, customTitle),
+          el("p", { class: "pv-callout-body" }, ...renderInline(quoteLines.join(" ").trim(), imageMap, base64Refs)),
+        ),
+      )
+      continue
+    }
+
+    if (/^>\s?/.test(line)) {
+      const q = []
+      while (i < lines.length && /^>\s?/.test(lines[i])) {
+        q.push(lines[i].replace(/^>\s?/, ""))
+        i += 1
+      }
+      contentEl.append(el("blockquote", { class: "pv-quote" }, ...renderInline(q.join(" "), imageMap, base64Refs)))
+      continue
+    }
+
+    // Tabela Markdown
+    if (line.includes("|") && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])) {
+      const splitRow = (r) =>
+        r
+          .trim()
+          .replace(/^\||\|$/g, "")
+          .split("|")
+          .map((c) => c.trim())
+      const headers = splitRow(line)
+      i += 2
+      const rows = []
+      while (i < lines.length && lines[i].includes("|") && lines[i].trim()) {
+        rows.push(splitRow(lines[i]))
+        i += 1
+      }
+      contentEl.append(
+        el(
+          "div",
+          { class: "pv-table-wrap" },
+          el(
+            "table",
+            { class: "pv-table" },
+            el("thead", {}, el("tr", {}, ...headers.map((hText) => el("th", {}, ...renderInline(hText, imageMap, base64Refs))))),
+            el(
+              "tbody",
+              {},
+              ...rows.map((r) => el("tr", {}, ...r.map((cell) => el("td", {}, ...renderInline(cell, imageMap, base64Refs))))),
+            ),
+          ),
+        ),
+      )
+      continue
+    }
+
+    // Listas ordenadas / não ordenadas
+    if (/^\s*\d+\.\s+/.test(line)) {
+      const items = []
+      while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+        items.push(lines[i].replace(/^\s*\d+\.\s+/, ""))
+        i += 1
+      }
+      contentEl.append(el("ol", { class: "pv-list" }, ...items.map((it) => el("li", {}, ...renderInline(it, imageMap, base64Refs)))))
+      continue
+    }
+
+    if (/^\s*[-*]\s+/.test(line)) {
+      const items = []
+      while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+        items.push(lines[i].replace(/^\s*[-*]\s+/, ""))
+        i += 1
+      }
+      contentEl.append(el("ul", { class: "pv-list" }, ...items.map((it) => el("li", {}, ...renderInline(it, imageMap, base64Refs)))))
+      continue
+    }
+
+    // Parágrafo comum
+    const para = []
+    while (
+      i < lines.length &&
+      lines[i].trim() &&
+      !/^(#{2,4}\s|`{3,}|~{3,}|>\s?|\s*\d+\.\s+|\s*[-*]\s+)/.test(lines[i])
+    ) {
+      para.push(lines[i])
+      i += 1
+    }
+    contentEl.append(el("p", { class: "pv-p" }, ...renderInline(para.join(" "), imageMap, base64Refs)))
+  }
+
+  if (!contentEl.childNodes.length) {
+    contentEl.append(
+      el("p", { class: "pv-empty" }, "Arraste um arquivo .md, escolha um modelo ou cole seu texto para visualizar aqui como ele aparecerá no portal."),
+    )
+  }
+
+  // Mostra prévia dos documentos semelhantes selecionados na coluna direita
+  if (relatedTitles.length > 0 && !/##\s+Links Relacionados/i.test(bodyWithoutH1)) {
+    contentEl.append(
+      el("h2", { class: "pv-h2" }, "Links Relacionados"),
+      el(
+        "ul",
+        { class: "pv-list" },
+        ...relatedTitles.map((t) => el("li", {}, el("span", { class: "pv-wikilink" }, t))),
+      ),
+    )
+  }
+
+  const hoje = new Date().toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" })
+
+  return el(
+    "article",
+    { class: "portal-preview" },
+    el(
+      "div",
+      { class: "pv-top-meta" },
+      el(
+        "div",
+        { class: "pv-tags" },
+        ...(displayTags.length ? displayTags.map((t) => el("span", { class: "pv-tag" }, `#${t}`)) : [el("span", { class: "pv-tag is-muted" }, "#geral")]),
+      ),
+      el(
+        "span",
+        { class: displayNivel === "Admin" ? "badge badge-warning" : "badge badge-success" },
+        displayNivel === "Admin" ? "Restrito Admin · invisível para N1" : "Público Leitor (N1)",
+      ),
+    ),
+    el("h1", { class: "pv-title" }, displayTitle),
+    displayDesc ? el("p", { class: "pv-desc" }, displayDesc) : null,
+    contentEl,
+    el(
+      "footer",
+      { class: "pv-footer" },
+      el("div", {}, el("span", { class: "pv-meta-label" }, "Última revisão"), el("strong", {}, hoje)),
+      el("div", {}, el("span", { class: "pv-meta-label" }, "Responsável"), el("strong", {}, displayResp)),
+      el("div", {}, el("span", { class: "pv-meta-label" }, "Nível"), el("strong", {}, displayNivel)),
+    ),
+  )
+}

@@ -19,6 +19,9 @@ before(async () => {
   mkdirSync(join(dist, "build-admin", "00_Rascunhos"))
   writeFileSync(join(dist, "build-admin", "00_Rascunhos", "doc.html"), "rascunho")
 
+  mkdirSync(join(dir, "vault", "01_Oficial"), { recursive: true })
+  writeFileSync(join(dir, "vault", "01_Oficial", "index.md"), "---\ntitle: Início\ndescription: Portal\n---\n")
+
   const created = createApp({
     dbPath: join(dir, "test.db"),
     distDir: dist,
@@ -198,4 +201,57 @@ test("sugestão de melhoria e comentário: exigem texto e separam no resumo do a
   const sum = await (await req("/api/admin/reports/summary", { cookie: admin })).json()
   assert.equal(sum.open_suggestions, 2)
   assert.equal(sum.open_updates, 2)
+})
+
+test("importador web: restrito a admin, gera prévia sem gravar e salva rascunho em 00_Rascunhos", async () => {
+  const user = await login("tecnico.n1", "nova-senha-456")
+  const admin = await login("admin", "admin-senha-123")
+
+  assert.equal((await req("/api/admin/import/catalog", { cookie: user })).status, 403)
+  assert.equal((await req("/api/admin/import/preview", { cookie: user, json: { markdown: "## Oi" } })).status, 403)
+
+  const cat = await req("/api/admin/import/catalog", { cookie: admin })
+  assert.equal(cat.status, 200)
+  assert.equal((await cat.json()).aiEnabled, false)
+  assert.equal((await req("/api/admin/import/ai-adapt", { cookie: admin, json: { markdown: "## Oi" } })).status, 503)
+
+  const prev = await req("/api/admin/import/preview", {
+    cookie: admin,
+    json: { markdown: "# Guia Rápido\n\n## Passos\n1. Abrir.", description: "Resumo", tags: "suporte" },
+  })
+  assert.equal(prev.status, 200)
+  const prevData = await prev.json()
+  assert.equal(prevData.targetPath, "00_Rascunhos/guia-rapido.md")
+
+  const commit = await req("/api/admin/import/commit", {
+    cookie: admin,
+    json: { markdown: "# Guia Rápido\n\n## Passos\n1. Abrir.", description: "Resumo", tags: "suporte" },
+  })
+  assert.equal(commit.status, 200)
+  assert.equal((await commit.json()).ok, true)
+
+  const hist = await (await req("/api/admin/imports", { cookie: admin })).json()
+  assert.equal(hist.length, 1)
+  assert.equal(hist[0].slug, "guia-rapido")
+
+  // Ler rascunho salvo, promover para 02_Restrito_Admin e testar exclusão em outro rascunho
+  const lido = await req("/api/admin/drafts/guia-rapido", { cookie: admin })
+  assert.equal(lido.status, 200)
+  assert.equal((await lido.json()).slug, "guia-rapido")
+
+  const promo = await req("/api/admin/drafts/guia-rapido/promote", {
+    cookie: admin,
+    json: { destination: "02_Restrito_Admin" },
+  })
+  assert.equal(promo.status, 200)
+  assert.equal((await promo.json()).to, "02_Restrito_Admin/guia-rapido.md")
+
+  // Criar e excluir outro rascunho
+  await req("/api/admin/import/commit", {
+    cookie: admin,
+    json: { markdown: "# Rascunho Descartável\n\n## Teste\nOk.", description: "Temp", tags: "teste" },
+  })
+  const del = await req("/api/admin/drafts/rascunho-descartavel", { cookie: admin, method: "DELETE", json: {} })
+  assert.equal(del.status, 200)
+  assert.equal((await req("/api/admin/drafts/rascunho-descartavel", { cookie: admin })).status, 404)
 })

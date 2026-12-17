@@ -6,6 +6,7 @@ import { spawnSync } from "node:child_process"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { filtroPdfOficiais } from "./lib/pdf-oficiais.mjs"
+import { filtroAnexosOficiais } from "./lib/anexos-oficiais.mjs"
 
 const ROOT = resolve(import.meta.dirname, "..")
 const VAULT = resolve(ROOT, process.env.VAULT_PATH ?? "vault")
@@ -41,8 +42,13 @@ for (const profile of profiles) {
       continue
     }
     // 01_Oficial vira a raiz do site (index.md = Home); as demais ficam como subpastas.
-    // PDFs de rascunho convivem em _pdf, mas o N1 só recebe os de guias já promovidos para 01_Oficial.
-    const filter = profile === "n1" && folder === "_pdf" ? filtroPdfOficiais(VAULT) : undefined
+    // PDFs e anexos de rascunho/restrito nunca vazam para o perfil N1.
+    const filter =
+      profile === "n1" && folder === "_pdf"
+        ? filtroPdfOficiais(VAULT)
+        : profile === "n1" && folder === "_anexos"
+          ? filtroAnexosOficiais(VAULT)
+          : undefined
     cpSync(from, folder === "01_Oficial" ? src : join(src, folder), { recursive: true, filter })
   }
 

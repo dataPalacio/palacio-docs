@@ -28,6 +28,7 @@
   <main class="shell">
     <div class="tabs" role="tablist" aria-label="Seções do painel">
       <button role="tab" id="tab-publish" aria-controls="panel-publish" aria-selected="true">Publicação &amp; Versões</button>
+      <button role="tab" id="tab-import" aria-controls="panel-import" aria-selected="false" tabindex="-1">Importar para Rascunho</button>
       <button role="tab" id="tab-reports" aria-controls="panel-reports" aria-selected="false" tabindex="-1">Reportes &amp; Sugestões <span class="tab-count" data-open-reports></span></button>
       <button role="tab" id="tab-users" aria-controls="panel-users" aria-selected="false" tabindex="-1">Usuários</button>
     </div>
@@ -54,6 +55,151 @@
         <table class="data-table">
           <thead><tr><th>Guia</th><th>Responsável</th><th>Última revisão</th></tr></thead>
           <tbody data-stale></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="panel-import" role="tabpanel" aria-labelledby="tab-import" class="panel" hidden>
+      <form class="import-workspace" data-import-form>
+        <!-- Coluna esquerda: entrada + visualização formatada / edição / YAML -->
+        <div class="card import-left">
+          <div class="import-dropzone" data-import-dropzone>
+            <div>
+              <p class="eyebrow">Novo rascunho seguro</p>
+              <p class="dropzone-title">Arraste aqui seu arquivo <code>.md</code> e prints — ou selecione abaixo</p>
+              <p class="field-hint">O arquivo é padronizado automaticamente e salvo apenas em <code>00_Rascunhos/</code> (nunca vai direto para os leitores).</p>
+            </div>
+            <div class="dropzone-actions">
+              <label class="btn-tertiary btn-sm file-trigger">
+                Escolher .md / imagens
+                <input type="file" accept=".md,.markdown,text/markdown,text/plain,image/png,image/jpeg,image/webp,image/gif" multiple data-import-files hidden>
+              </label>
+              <div class="template-triggers" data-import-templates></div>
+            </div>
+          </div>
+
+          <div class="view-switcher" role="tablist" aria-label="Modo de visualização do rascunho">
+            <button type="button" class="view-tab" data-view-mode="preview" aria-selected="true">Visualização formatada</button>
+            <button type="button" class="view-tab" data-view-mode="edit" aria-selected="false">Editar Markdown</button>
+            <button type="button" class="view-tab" data-view-mode="yaml" aria-selected="false">YAML final</button>
+            <span class="view-target-path" data-import-target-path>00_Rascunhos/novo-guia.md</span>
+          </div>
+
+          <div class="view-pane" data-pane="preview">
+            <div data-import-visual-preview></div>
+          </div>
+
+          <div class="view-pane" data-pane="edit" hidden>
+            <label class="field">
+              <span class="field-label">Conteúdo Markdown (dica: cole prints direto aqui com <code>Ctrl+V</code>)</span>
+              <textarea class="input input-textarea input-editor" name="markdown" rows="18" required placeholder="Cole aqui o texto em Markdown, arraste um arquivo .md acima ou escolha um modelo pronto…"></textarea>
+            </label>
+          </div>
+
+          <div class="view-pane" data-pane="yaml" hidden>
+            <p class="field-hint">Este é o arquivo final exato que será salvo em <code>00_Rascunhos/</code> (clique em <strong>Conferir no servidor</strong> para atualizar com a validação completa).</p>
+            <pre class="code-preview code-preview-tall" data-import-preview-md>Clique em "Conferir no servidor" para gerar o Markdown final com o cabeçalho YAML.</pre>
+          </div>
+        </div>
+
+        <!-- Coluna direita: configuração de metadados, conexões, imagens e ações -->
+        <aside class="card import-right">
+          <div class="import-right-section">
+            <p class="eyebrow">Configurações do guia</p>
+            <label class="field">
+              <span class="field-label">Título do guia</span>
+              <input class="input" name="title" placeholder="Ex.: Software 2 — Como usar">
+            </label>
+
+            <label class="field">
+              <span class="field-label">Nome do arquivo (slug)</span>
+              <div class="slug-row">
+                <input class="input input-mono" name="slug" placeholder="gerado-automaticamente">
+                <button class="btn-tertiary btn-sm" type="button" data-import-suggest-slug hidden>Usar disponível</button>
+              </div>
+              <span class="field-hint" data-import-slug-hint>Salvo em <code>00_Rascunhos/&lt;slug&gt;.md</code></span>
+            </label>
+
+            <label class="field">
+              <span class="field-label">Resumo em 1 linha</span>
+              <input class="input" name="description" placeholder="O que este guia ajuda a resolver?">
+            </label>
+
+            <div class="form-grid-2">
+              <label class="field">
+                <span class="field-label">Responsável</span>
+                <input class="input" name="responsavel" placeholder="Ex.: Equipe de Suporte">
+              </label>
+              <label class="field">
+                <span class="field-label">Público previsto</span>
+                <select class="input" name="nivel">
+                  <option value="N1">Leitor (N1)</option>
+                  <option value="Admin">Restrito Admin</option>
+                </select>
+              </label>
+            </div>
+          </div>
+
+          <div class="import-right-section">
+            <label class="field">
+              <span class="field-label">Etiquetas (tags separadas por vírgula)</span>
+              <input class="input" name="tags" placeholder="Ex.: software, procedimento, suporte">
+            </label>
+            <div class="chip-group" data-import-tag-chips aria-label="Tags já usadas no portal"></div>
+          </div>
+
+          <div class="import-right-section">
+            <span class="field-label">Documentos semelhantes (Links Relacionados)</span>
+            <input class="input input-sm" type="search" placeholder="Filtrar guias oficiais…" data-import-related-filter>
+            <div class="related-list" data-import-related-list></div>
+          </div>
+
+          <div class="import-right-section">
+            <div class="section-inline-head">
+              <span class="field-label">Imagens anexadas</span>
+              <span class="field-hint" data-import-images-hint>Nenhuma selecionada</span>
+            </div>
+            <div class="thumbs-list" data-import-thumbs></div>
+          </div>
+
+          <div class="import-right-section import-audit-card" data-import-audit-card hidden>
+            <span class="field-label">Conferência automática</span>
+            <ul class="audit-list" data-import-changes></ul>
+            <ul class="audit-list" data-import-alerts></ul>
+          </div>
+
+          <div class="import-right-footer">
+            <label class="checkbox-inline" data-import-overwrite-wrap hidden>
+              <input type="checkbox" name="overwriteDraft" data-import-overwrite>
+              <span>Substituir rascunho existente com o mesmo nome</span>
+            </label>
+            <div class="import-buttons-stack">
+              <button class="btn-primary" type="submit" data-import-commit-btn>Salvar em Rascunhos</button>
+              <div class="import-buttons-row">
+                <button class="btn-tertiary btn-sm" type="button" data-import-preview-btn>Conferir no servidor</button>
+                <button class="btn-tertiary btn-sm" type="button" data-import-ai-btn hidden>Adaptar com IA</button>
+                <button class="btn-tertiary btn-sm" type="button" data-import-clear-btn>Limpar</button>
+              </div>
+            </div>
+            <p class="feedback" data-import-feedback role="status"></p>
+          </div>
+        </aside>
+      </form>
+
+      <h2 class="section-title">Rascunhos atuais (<code>00_Rascunhos/</code>)</h2>
+      <p class="muted">Revise, edite novamente ou promova um rascunho para uma estante oficial/restrita. Após promover, publique na aba <strong>Publicação &amp; Versões</strong>.</p>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Guia</th><th>Público</th><th>Responsável</th><th>Revisão</th><th><span class="sr-only">Ações</span></th></tr></thead>
+          <tbody data-drafts-list></tbody>
+        </table>
+      </div>
+
+      <h2 class="section-title">Últimas importações</h2>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Data</th><th>Arquivo</th><th>Por</th><th>Imagens</th><th>Avisos</th><th>Status</th></tr></thead>
+          <tbody data-imports-history></tbody>
         </table>
       </div>
     </section>
@@ -115,6 +261,7 @@
     <div class="modal-body">
       <h2 id="preview-title" class="section-title">Confirmar publicação</h2>
       <p class="muted" data-preview-summary></p>
+      <div class="publish-audit" data-preview-audit hidden></div>
       <ul class="change-list" data-preview-list></ul>
       <div class="modal-actions">
         <button class="btn-tertiary" type="button" data-preview-cancel>Cancelar</button>
@@ -132,6 +279,23 @@
       <div class="modal-actions">
         <button class="btn-tertiary" type="button" data-password-cancel>Cancelar</button>
         <button class="btn-primary" type="submit">Salvar senha</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog class="card modal modal-promote" data-promote-dialog aria-labelledby="promote-title">
+    <form method="dialog" data-promote-form>
+      <h2 id="promote-title" class="section-title">Promover rascunho</h2>
+      <p class="muted" data-promote-draft-label></p>
+      <label class="field">
+        <span class="field-label">Escolha a estante de destino</span>
+        <select class="input" name="destination" required data-promote-select></select>
+      </label>
+      <p class="field-hint">Mover o rascunho <strong>não publica automaticamente</strong>. Depois de promover, clique em <em>Publicar atualização</em> na aba Publicação &amp; Versões.</p>
+      <p class="feedback" data-promote-feedback role="status"></p>
+      <div class="modal-actions">
+        <button class="btn-tertiary" type="button" data-promote-cancel>Cancelar</button>
+        <button class="btn-primary" type="submit">Promover rascunho</button>
       </div>
     </form>
   </dialog>
