@@ -97,7 +97,7 @@ catalogo: catalogo.csv
 | `/api/admin/publish/preview` | `GET` | **Admin** | Prévia dos arquivos alterados e alertas da conferência automática antes de publicar. |
 | `/api/admin/publish` | `POST` | **Admin** | Dispara nova publicação (bloqueia se houver erro grave em `01_Oficial/`). |
 | `/api/admin/rollback/:id` | `POST` | **Admin** | Reverte o vault para um commit publicado anterior. |
-| `/api/admin/import/catalog` | `GET` | **Admin** | Lista tags e guias oficiais existentes para sugestão no importador. |
+| `/api/admin/import/catalog` | `GET` | **Admin** | Lista tags, guias oficiais, estantes, rascunhos (com estante sugerida), modelos e próxima numeração sequencial (`nextNumber`/`nextPrefix`). |
 | `/api/admin/import/preview` | `POST` | **Admin** | Simula a importação, normaliza o Markdown e devolve alertas sem gravar no disco. |
 | `/api/admin/import/commit` | `POST` | **Admin** | Grava o rascunho padronizado em `00_Rascunhos/` e as imagens em `_anexos/`. |
 | `/api/admin/import/ai-adapt` | `POST` | **Admin** | Adaptação opcional de rascunho via OpenRouter (retorna `503` quando desligada). |

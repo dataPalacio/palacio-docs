@@ -87,16 +87,16 @@ test("importa Markdown sem YAML, extrai base64, conecta guia relacionado e salva
       user,
     )
 
-    assert.equal(preview.slug, "como-usar-o-software-2")
-    assert.equal(preview.targetPath, "00_Rascunhos/como-usar-o-software-2.md")
+    assert.equal(preview.slug, "001-usar-software-2")
+    assert.equal(preview.targetPath, "00_Rascunhos/001-usar-software-2.md")
     assert.equal(preview.validation.blocking.length, 0)
     assert.equal(preview.images.length, 1)
     assert.match(preview.markdown, /title: Como usar o Software 2/)
     assert.match(preview.markdown, /  - software\n  - novo-guia/)
-    assert.match(preview.markdown, /!\[\[como-usar-o-software-2-01\.png\|Tela inicial\|560\]\]/)
+    assert.match(preview.markdown, /!\[\[001-usar-software-2-01\.png\|Tela inicial\|560\]\]/)
     assert.match(preview.markdown, /\[\[como-usar-software-1\]\]/)
     assert.ok(!preview.markdown.includes("{#ancora-gdocs}"))
-    assert.ok(!existsSync(join(vault, "00_Rascunhos", "como-usar-o-software-2.md")), "prévia nunca grava no disco")
+    assert.ok(!existsSync(join(vault, "00_Rascunhos", "001-usar-software-2.md")), "prévia nunca grava no disco")
 
     const saved = importer.commit(
       {
@@ -110,12 +110,12 @@ test("importa Markdown sem YAML, extrai base64, conecta guia relacionado e salva
     )
 
     assert.equal(saved.ok, true)
-    assert.ok(existsSync(join(vault, "00_Rascunhos", "como-usar-o-software-2.md")))
-    assert.ok(existsSync(join(vault, "_anexos", "como-usar-o-software-2-01.png")))
-    assert.ok(!existsSync(join(vault, "01_Oficial", "como-usar-o-software-2.md")), "nunca publica automaticamente")
+    assert.ok(existsSync(join(vault, "00_Rascunhos", "001-usar-software-2.md")))
+    assert.ok(existsSync(join(vault, "_anexos", "001-usar-software-2-01.png")))
+    assert.ok(!existsSync(join(vault, "01_Oficial", "001-usar-software-2.md")), "nunca publica automaticamente")
 
     const row = db.prepare("SELECT * FROM imports ORDER BY id DESC LIMIT 1").get()
-    assert.equal(row.slug, "como-usar-o-software-2")
+    assert.equal(row.slug, "001-usar-software-2")
     assert.equal(row.images_count, 1)
     assert.equal(row.status, "success")
   } finally {
@@ -214,14 +214,67 @@ test("preserva tags/nivel do YAML quando formulário envia vazio, sugere slug li
 
     // Salva rascunho, lê, promove para 01_Oficial/02-Guias-Tecnicos e verifica movimentação
     const saved = importer.commit({ markdown: mdComYaml, tags: "" }, user)
-    assert.equal(saved.slug, "guia-administrativo-completo")
+    assert.equal(saved.slug, "001-administrativo-completo")
+    assert.equal(saved.suggestedShelf.id, "02_Restrito_Admin")
     const lido = importer.readDraft(saved.slug)
     assert.equal(lido.frontmatter.nivel, "Admin")
 
     const promoted = importer.promoteDraft({ slug: saved.slug, destination: "01_Oficial/02-Guias-Tecnicos" })
-    assert.equal(promoted.to, "01_Oficial/02-Guias-Tecnicos/guia-administrativo-completo.md")
-    assert.ok(!existsSync(join(vault, "00_Rascunhos", "guia-administrativo-completo.md")))
-    assert.ok(existsSync(join(vault, "01_Oficial", "02-Guias-Tecnicos", "guia-administrativo-completo.md")))
+    assert.equal(promoted.to, "01_Oficial/02-Guias-Tecnicos/001-administrativo-completo.md")
+    assert.ok(!existsSync(join(vault, "00_Rascunhos", "001-administrativo-completo.md")))
+    assert.ok(existsSync(join(vault, "01_Oficial", "02-Guias-Tecnicos", "001-administrativo-completo.md")))
+  } finally {
+    db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("numeração sequencial global, nome resumido, resumo automático e sugestão de estante", () => {
+  const { dir, vault, db, user, importer } = setupVault()
+  try {
+    mkdirSync(join(vault, "01_Oficial", "04-Procedimentos-POPs"), { recursive: true })
+    mkdirSync(join(vault, "02_Restrito_Admin"), { recursive: true })
+    // Arquivos numerados espalhados por pastas diferentes
+    writeFileSync(
+      join(vault, "01_Oficial", "04-Procedimentos-POPs", "003-outro-pop.md"),
+      "---\ntitle: Outro POP\ndescription: x\ntags:\n  - pop\nnivel: N1\nresponsavel: Equipe\nultima_revisao: 2026-12-10\n---\n",
+    )
+    writeFileSync(
+      join(vault, "02_Restrito_Admin", "007-rotina-interna.md"),
+      "---\ntitle: Rotina Interna\ndescription: x\ntags:\n  - admin\nnivel: Admin\nresponsavel: Equipe\nultima_revisao: 2026-12-10\n---\n",
+    )
+
+    const cat = importer.catalog()
+    assert.equal(cat.nextNumber, 8)
+    assert.equal(cat.nextPrefix, "008")
+
+    const mdSemDescricao = [
+      "# E-mail Corporativo — Configurar assinatura padrão no Outlook Web",
+      "",
+      "## Objetivo",
+      "Padronizar a assinatura de **e-mail** de todos os colaboradores com cargo e ramal. Passo extra que não precisa entrar.",
+      "",
+      "## Passo a Passo",
+      "1. Abra as configurações.",
+    ].join("\n")
+
+    const prev = importer.preview({ markdown: mdSemDescricao, tags: ["pop"] }, user)
+    assert.equal(prev.slug, "008-email-corporativo-configurar-assinatura")
+    assert.equal(
+      prev.frontmatter.description,
+      "Padronizar a assinatura de e-mail de todos os colaboradores com cargo e ramal.",
+    )
+    assert.equal(prev.suggestedShelf.id, "01_Oficial/04-Procedimentos-POPs")
+    assert.match(prev.suggestedShelf.reason, /#pop/)
+
+    // Ao editar mantendo o slug explícito já numerado, preserva 003-... sem renumerar
+    const editPrev = importer.preview(
+      { markdown: "## Objetivo\nAtualizado.", title: "Outro POP revisado", slug: "003-outro-pop" },
+      user,
+    )
+    assert.equal(editPrev.slug, "003-outro-pop")
+    assert.equal(editPrev.collision.exists, true)
+    assert.equal(editPrev.suggestedSlug, "008-outro-pop")
   } finally {
     db.close()
     rmSync(dir, { recursive: true, force: true })

@@ -221,7 +221,7 @@ test("importador web: restrito a admin, gera prévia sem gravar e salva rascunho
   })
   assert.equal(prev.status, 200)
   const prevData = await prev.json()
-  assert.equal(prevData.targetPath, "00_Rascunhos/guia-rapido.md")
+  assert.equal(prevData.targetPath, "00_Rascunhos/001-guia-rapido.md")
 
   const commit = await req("/api/admin/import/commit", {
     cookie: admin,
@@ -232,26 +232,29 @@ test("importador web: restrito a admin, gera prévia sem gravar e salva rascunho
 
   const hist = await (await req("/api/admin/imports", { cookie: admin })).json()
   assert.equal(hist.length, 1)
-  assert.equal(hist[0].slug, "guia-rapido")
+  assert.equal(hist[0].slug, "001-guia-rapido")
 
   // Ler rascunho salvo, promover para 02_Restrito_Admin e testar exclusão em outro rascunho
-  const lido = await req("/api/admin/drafts/guia-rapido", { cookie: admin })
+  const lido = await req("/api/admin/drafts/001-guia-rapido", { cookie: admin })
   assert.equal(lido.status, 200)
-  assert.equal((await lido.json()).slug, "guia-rapido")
+  assert.equal((await lido.json()).slug, "001-guia-rapido")
 
-  const promo = await req("/api/admin/drafts/guia-rapido/promote", {
+  const promo = await req("/api/admin/drafts/001-guia-rapido/promote", {
     cookie: admin,
     json: { destination: "02_Restrito_Admin" },
   })
   assert.equal(promo.status, 200)
-  assert.equal((await promo.json()).to, "02_Restrito_Admin/guia-rapido.md")
+  assert.equal((await promo.json()).to, "02_Restrito_Admin/001-guia-rapido.md")
 
-  // Criar e excluir outro rascunho
-  await req("/api/admin/import/commit", {
-    cookie: admin,
-    json: { markdown: "# Rascunho Descartável\n\n## Teste\nOk.", description: "Temp", tags: "teste" },
-  })
-  const del = await req("/api/admin/drafts/rascunho-descartavel", { cookie: admin, method: "DELETE", json: {} })
+  // Criar e excluir outro rascunho (recebe numeração sequencial 002-)
+  const second = await (
+    await req("/api/admin/import/commit", {
+      cookie: admin,
+      json: { markdown: "# Rascunho Descartável\n\n## Teste\nOk.", description: "Temp", tags: "teste" },
+    })
+  ).json()
+  assert.equal(second.slug, "002-rascunho-descartavel")
+  const del = await req(`/api/admin/drafts/${second.slug}`, { cookie: admin, method: "DELETE", json: {} })
   assert.equal(del.status, 200)
-  assert.equal((await req("/api/admin/drafts/rascunho-descartavel", { cookie: admin })).status, 404)
+  assert.equal((await req(`/api/admin/drafts/${second.slug}`, { cookie: admin })).status, 404)
 })

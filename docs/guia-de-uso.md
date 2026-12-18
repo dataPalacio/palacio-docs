@@ -38,10 +38,13 @@ Receitas práticas e diretas para realizar as tarefas do dia a dia no **Palacio 
 Se você já tem um texto em Markdown (por exemplo, exportado do Google Docs ou Notion) e prefere não configurar pastas ou YAML manualmente:
 
 1. Acesse o portal com uma conta **Admin** e abra **Painel Admin → Importar para Rascunho**.
-2. Arraste seu arquivo `.md` e eventuais prints para a zona de envio (ou escolha um modelo pronto **POP** / **Guia**; também é possível colar prints com `Ctrl+V` no editor). Se o arquivo já tiver cabeçalho YAML, os campos são preenchidos automaticamente.
-3. Na coluna da esquerda, acompanhe a **Visualização formatada** (fiel ao visual do portal) em tempo real enquanto ajusta na coluna da direita: título, nome do arquivo (`slug`), resumo, responsável, público previsto (`Leitor N1` ou `Restrito Admin`), tags, documentos semelhantes e descrições das imagens.
-4. Clique em **Salvar em Rascunhos**. O arquivo é gravado em `vault/00_Rascunhos/` (com imagens isoladas dos leitores comuns) e aparece na lista **Rascunhos atuais**, onde você pode **Editar**, **Excluir** ou **Promover** diretamente para uma estante de `01_Oficial/` ou `02_Restrito_Admin/`.
-5. Depois de promover, clique em **Publicar atualização** na aba **Publicação & Versões** para levar as mudanças ao ar.
+2. Arraste seu arquivo `.md` e eventuais prints para a zona de envio (ou escolha um modelo pronto **POP** / **Guia**; também é possível colar prints com `Ctrl+V` no editor). Se o arquivo já tiver cabeçalho YAML, os campos são preenchidos automaticamente. Caso não tenha resumo (`description`), o sistema sugere a primeira frase útil do texto.
+3. Na coluna da esquerda, alterne entre **Visualização formatada** (fiel ao visual do portal), **Editar Markdown** (com barra rápida de 6 botões de formatação) e **YAML final**. Na coluna da direita, preencha o essencial (*Título*, *Resumo*, *Público*, *Responsável* e *Tags* liga/desliga) e, se precisar, expanda os blocos recolhíveis (*Nome do arquivo*, *Documentos semelhantes* com sugestão automática e *Imagens anexadas*).
+   - **Numeração sequencial global:** novos documentos recebem automaticamente o próximo número livre em todo o vault junto com um nome resumido (ex.: `001-email-corporativo-configurar-assinatura.md`), independentemente da pasta onde serão armazenados. Ao editar um rascunho existente, o número original é mantido.
+   - **Conferência automática:** o semáforo abaixo da coluna direita valida o documento em tempo real enquanto você edita e abre sozinho caso haja conflito ou aviso.
+   - **Rascunho automático no navegador:** se você sair ou recarregar a página antes de salvar, o importador oferece restaurar a edição ao voltar.
+4. Clique em **Salvar em Rascunhos** (ou **Atualizar rascunho** se estiver editando um existente). O arquivo é gravado em `vault/00_Rascunhos/` (com imagens isoladas dos leitores comuns) e uma barra rápida oferece **Promover agora** (já com a estante sugerida pré-selecionada) ou **Continuar editando**.
+5. Depois de promover, clique no atalho **Ir para Publicar atualização →** (ou abra **Publicação & Versões**) para conferir a prévia e confirmar a publicação.
 
 ---
 

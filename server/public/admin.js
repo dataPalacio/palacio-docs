@@ -1,5 +1,11 @@
 // Painel Admin: JS puro, sem build. Todo conteúdo vindo do banco entra via textContent (nunca innerHTML).
-import { parseFrontmatterClient, renderPortalPreview, slugifyClient } from "/_assets/markdown-preview.js"
+import {
+  extrairResumoClient,
+  parseFrontmatterClient,
+  renderPortalPreview,
+  resumirSlugClient,
+  slugifyClient,
+} from "/_assets/markdown-preview.js"
 
 const $ = (sel) => document.querySelector(sel)
 
@@ -388,7 +394,9 @@ pwForm.addEventListener("submit", async (e) => {
   }
 })
 
-/* ───── Importar para Rascunho (2 colunas + prévia visual + gestão de rascunhos) ───── */
+/* ───── Importar para Rascunho (2 colunas + prévia visual + automações + gestão) ───── */
+
+const DRAFT_STORAGE_KEY = "palacio_admin_import_draft_v1"
 
 const importForm = $("[data-import-form]")
 const importFeedback = $("[data-import-feedback]")
@@ -396,14 +404,41 @@ const importFilesInput = $("[data-import-files]")
 const importDropzone = $("[data-import-dropzone]")
 const importOverwriteWrap = $("[data-import-overwrite-wrap]")
 const importAuditCard = $("[data-import-audit-card]")
+const importAuditDetails = $("[data-import-audit-details]")
+const importStatusBadge = $("[data-import-status-badge]")
+const importAuditSummary = $("[data-import-audit-summary]")
 const suggestSlugBtn = $("[data-import-suggest-slug]")
+const resetSlugBtn = $("[data-import-reset-slug]")
+const discSlug = $("[data-disc-slug]")
+const discRelated = $("[data-disc-related]")
+const discImages = $("[data-disc-images]")
+const editingBanner = $("[data-import-editing-banner]")
+const restoreBanner = $("[data-import-restore-banner]")
+const nextBar = $("[data-import-next-bar]")
+const commitBtn = $("[data-import-commit-btn]")
 
 let uploadedImages = [] // [{ name, dataBase64, alt }]
 let uploadedFilename = ""
 let slugEditedManually = false
-let catalogCache = { tags: [], guides: [], shelves: [], drafts: [], templates: [], aiEnabled: false }
+let editingSlug = ""
+let catalogCache = {
+  tags: [],
+  guides: [],
+  shelves: [],
+  drafts: [],
+  templates: [],
+  nextNumber: 1,
+  nextPrefix: "001",
+  aiEnabled: false,
+}
 let lastSuggestedSlug = ""
 let currentUserFullName = ""
+let autoPreviewTimer = null
+let autoSaveTimer = null
+let previewSeq = 0
+let lastSavedDraft = null
+let pendingRestore = null
+let hydrating = false
 
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
@@ -412,6 +447,79 @@ function fileToBase64(file) {
     reader.onerror = () => reject(new Error(`Falha ao ler ${file.name}`))
     reader.readAsDataURL(file)
   })
+}
+
+function normTagClient(tag) {
+  return String(tag ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+}
+
+function getCurrentTags() {
+  return [...new Set(importForm.tags.value.split(",").map((t) => normTagClient(t)).filter(Boolean))]
+}
+
+function computeAutoSlug(title, filename) {
+  const prefix = catalogCache.nextPrefix || "001"
+  const base = resumirSlugClient(title || filename) || "novo-guia"
+  return `${prefix}-${base}`
+}
+
+function effectiveSlugForDisplay() {
+  if (slugEditedManually && importForm.slug.value.trim()) {
+    return slugifyClient(importForm.slug.value)
+  }
+  return computeAutoSlug(importForm.title.value.trim(), uploadedFilename)
+}
+
+function syncEditingUi() {
+  const isEditing = Boolean(editingSlug)
+  editingBanner.hidden = !isEditing
+  if (isEditing) {
+    $("[data-import-editing-text]").textContent = `Editando rascunho existente: 00_Rascunhos/${editingSlug}.md`
+  }
+  commitBtn.textContent = isEditing ? "Atualizar rascunho" : "Salvar em Rascunhos"
+  resetSlugBtn.hidden = !slugEditedManually || isEditing
+}
+
+function hideNextBar() {
+  nextBar.hidden = true
+  $("[data-import-next-actions]").replaceChildren()
+}
+
+function showSavedNextBar(draftObj) {
+  lastSavedDraft = draftObj
+  nextBar.hidden = false
+  $("[data-import-next-text]").textContent = `Rascunho salvo em ${draftObj.path} (${draftObj.imagesCount ?? 0} imagem(ns)).`
+  $("[data-import-next-actions]").replaceChildren(
+    h("button", { type: "button", class: "btn-primary btn-sm", onclick: () => openPromote(draftObj) }, "Promover agora"),
+    h("button", { type: "button", class: "btn-tertiary btn-sm", onclick: () => editDraft(draftObj.slug) }, "Continuar editando"),
+    h("button", { type: "button", class: "link-btn", onclick: hideNextBar }, "Fechar"),
+  )
+}
+
+function showPromotedNextBar(toPath) {
+  nextBar.hidden = false
+  $("[data-import-next-text]").textContent = `Rascunho promovido para ${toPath}. Falta apenas publicar para ir ao ar.`
+  $("[data-import-next-actions]").replaceChildren(
+    h(
+      "button",
+      {
+        type: "button",
+        class: "btn-primary btn-sm",
+        onclick: () => {
+          hideNextBar()
+          selectTab($("#tab-publish"))
+          publishBtn.click()
+        },
+      },
+      "Ir para Publicar atualização →",
+    ),
+    h("button", { type: "button", class: "link-btn", onclick: hideNextBar }, "Fechar"),
+  )
 }
 
 /* Alternância entre Visualização formatada / Editar Markdown / YAML final */
@@ -427,6 +535,139 @@ function selectViewMode(mode) {
 }
 viewTabs.forEach((btn) => btn.addEventListener("click", () => selectViewMode(btn.dataset.viewMode)))
 
+/* Barra rápida de formatação Markdown (6 botões) */
+document.querySelectorAll("[data-md-action]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const ta = importForm.markdown
+    const start = ta.selectionStart ?? ta.value.length
+    const end = ta.selectionEnd ?? start
+    const selected = ta.value.slice(start, end)
+    const before = ta.value.slice(0, start)
+    const after = ta.value.slice(end)
+    const needLeadNl = before && !before.endsWith("\n") ? "\n\n" : ""
+    const needTrailNl = after && !after.startsWith("\n") ? "\n" : ""
+
+    let insert = ""
+    let selStart = start
+    let selEnd = start
+    const action = btn.dataset.mdAction
+
+    if (action === "heading") {
+      const text = selected || "Novo subtítulo"
+      insert = `${needLeadNl}## ${text}${needTrailNl}`
+      selStart = start + needLeadNl.length + 3
+      selEnd = selStart + text.length
+    } else if (action === "bold") {
+      const text = selected || "texto em destaque"
+      insert = `**${text}**`
+      selStart = start + 2
+      selEnd = selStart + text.length
+    } else if (action === "list") {
+      const lines = (selected || "Item da lista").split("\n").map((l) => (l.startsWith("- ") ? l : `- ${l}`))
+      insert = `${needLeadNl}${lines.join("\n")}${needTrailNl}`
+      selStart = start + needLeadNl.length + 2
+      selEnd = start + needLeadNl.length + lines.join("\n").length
+    } else if (action === "tip") {
+      const text = selected || "Explique como confirmar que deu certo."
+      insert = `${needLeadNl}> [!tip] Verificação\n> ${text}${needTrailNl}`
+      selStart = start + needLeadNl.length + 22
+      selEnd = selStart + text.length
+    } else if (action === "warning") {
+      const text = selected || "Descreva o cuidado antes de executar este passo."
+      insert = `${needLeadNl}> [!warning] Atenção\n> ${text}${needTrailNl}`
+      selStart = start + needLeadNl.length + 22
+      selEnd = selStart + text.length
+    } else if (action === "code") {
+      const text = selected || "comando-exemplo"
+      insert = `${needLeadNl}\`\`\`text\n${text}\n\`\`\`${needTrailNl}`
+      selStart = start + needLeadNl.length + 8
+      selEnd = selStart + text.length
+    }
+
+    ta.value = before + insert + after
+    ta.focus()
+    ta.setSelectionRange(selStart, selEnd)
+    updateVisualPreview()
+    scheduleAutoPreview()
+    scheduleAutoSave()
+  })
+})
+
+function syncTagChipsState() {
+  const active = new Set(getCurrentTags())
+  $("[data-import-tag-chips]")
+    .querySelectorAll(".chip-btn")
+    .forEach((btn) => {
+      const on = active.has(btn.dataset.tag)
+      btn.classList.toggle("is-active", on)
+      btn.setAttribute("aria-pressed", String(on))
+      btn.textContent = `${on ? "✓" : "+"} ${btn.dataset.tag}`
+    })
+}
+
+function renderRelatedList() {
+  const listEl = $("[data-import-related-list]")
+  const prevChecked = new Set([...listEl.querySelectorAll('input[name="related"]:checked')].map((el) => el.value))
+  const filter = $("[data-import-related-filter]").value.trim().toLowerCase()
+  const activeTags = new Set(getCurrentTags())
+  const titleWords = new Set(resumirSlugClient(importForm.title.value, 6, 80).split("-").filter((w) => w.length >= 3))
+
+  const scored = catalogCache.guides.map((g) => {
+    const gTags = (g.tags ?? []).map(normTagClient)
+    const commonTags = gTags.filter((t) => activeTags.has(t))
+    const titleHits = [...titleWords].filter((w) => normTagClient(g.title).includes(w))
+    const score = (prevChecked.has(g.slug) ? 100 : 0) + commonTags.length * 10 + titleHits.length * 2
+    const suggested = commonTags.length > 0 || titleHits.length >= 2
+    return { g, commonTags, score, suggested }
+  })
+  scored.sort((a, b) => b.score - a.score || a.g.title.localeCompare(b.g.title, "pt-BR"))
+
+  if (!scored.length) {
+    listEl.replaceChildren(h("span", { class: "field-hint" }, "Nenhum guia oficial encontrado ainda."))
+    $("[data-disc-related-meta]").textContent = "0 guias"
+    return
+  }
+
+  listEl.replaceChildren(
+    ...scored.map(({ g, commonTags, suggested }) => {
+      const searchText = `${g.title} ${g.shelf} ${(g.tags ?? []).join(" ")}`.toLowerCase()
+      return h(
+        "label",
+        {
+          class: "related-item",
+          hidden: Boolean(filter) && !searchText.includes(filter),
+          "data-search": searchText,
+          title: commonTags.length ? `Tags em comum: ${commonTags.map((t) => `#${t}`).join(", ")}` : false,
+        },
+        h("input", {
+          type: "checkbox",
+          name: "related",
+          value: g.slug,
+          checked: prevChecked.has(g.slug),
+          onchange: () => {
+            updateRelatedMeta()
+            updateVisualPreview()
+            scheduleAutoPreview()
+            scheduleAutoSave()
+          },
+        }),
+        h("span", {}, g.title),
+        suggested ? badge("Sugerido", "info") : null,
+      )
+    }),
+  )
+  updateRelatedMeta(scored.filter((x) => x.suggested).length)
+}
+
+function updateRelatedMeta(suggestedCount) {
+  const checkedCount = importForm.querySelectorAll('input[name="related"]:checked').length
+  const sug = suggestedCount ?? importForm.querySelectorAll(".related-item .badge").length
+  const parts = []
+  if (checkedCount > 0) parts.push(`${checkedCount} marcado(s)`)
+  if (sug > 0) parts.push(`${sug} sugerido(s)`)
+  $("[data-disc-related-meta]").textContent = parts.length ? parts.join(" · ") : "Nenhum marcado"
+}
+
 function updateVisualPreview() {
   const imageMap = new Map()
   for (const img of uploadedImages) {
@@ -434,13 +675,14 @@ function updateVisualPreview() {
   }
   const selectedSlugs = new Set([...importForm.querySelectorAll('input[name="related"]:checked')].map((el) => el.value))
   const relatedTitles = catalogCache.guides.filter((g) => selectedSlugs.has(g.slug)).map((g) => g.title)
-  const tags = importForm.tags.value
-    .split(",")
-    .map((t) => t.trim())
-    .filter(Boolean)
+  const tags = getCurrentTags()
 
-  const slug = slugifyClient(importForm.slug.value || importForm.title.value || uploadedFilename) || "novo-guia"
+  const slug = effectiveSlugForDisplay()
+  if (!slugEditedManually) importForm.slug.value = slug
   $("[data-import-target-path]").textContent = `00_Rascunhos/${slug}.md`
+  $("[data-disc-slug-meta]").textContent = slugEditedManually ? `${slug}.md` : `Auto: ${slug}.md`
+  syncTagChipsState()
+  syncEditingUi()
 
   const article = renderPortalPreview({
     title: importForm.title.value.trim(),
@@ -457,9 +699,8 @@ function updateVisualPreview() {
 
 function renderThumbs() {
   const hint = $("[data-import-images-hint]")
-  hint.textContent = uploadedImages.length
-    ? `${uploadedImages.length} imagem(ns) pronta(s)`
-    : "Nenhuma selecionada (base64 sai automático)"
+  hint.textContent = uploadedImages.length ? `${uploadedImages.length} pronta(s)` : "Nenhuma"
+  if (uploadedImages.length > 0) discImages.open = true
 
   $("[data-import-thumbs]").replaceChildren(
     ...uploadedImages.map((img, idx) =>
@@ -479,6 +720,7 @@ function renderThumbs() {
             oninput: (e) => {
               uploadedImages[idx].alt = e.target.value
               updateVisualPreview()
+              scheduleAutoPreview()
             },
           }),
         ),
@@ -492,6 +734,7 @@ function renderThumbs() {
               uploadedImages.splice(idx, 1)
               renderThumbs()
               updateVisualPreview()
+              scheduleAutoPreview()
             },
           },
           "×",
@@ -501,50 +744,179 @@ function renderThumbs() {
   )
 }
 
-function hydrateFormFromMarkdown(text, fallbackFilename = "") {
+/* Auto-save e recuperação de rascunho no navegador (localStorage) */
+function clearLocalDraft() {
+  try {
+    localStorage.removeItem(DRAFT_STORAGE_KEY)
+  } catch {}
+  pendingRestore = null
+  restoreBanner.hidden = true
+}
+
+function saveLocalDraft() {
+  if (hydrating) return
+  const hasContent = Boolean(importForm.markdown.value.trim() || importForm.title.value.trim())
+  if (!hasContent) {
+    clearLocalDraft()
+    return
+  }
+  try {
+    const related = [...importForm.querySelectorAll('input[name="related"]:checked')].map((el) => el.value)
+    localStorage.setItem(
+      DRAFT_STORAGE_KEY,
+      JSON.stringify({
+        markdown: importForm.markdown.value,
+        title: importForm.title.value,
+        slug: importForm.slug.value,
+        slugEditedManually,
+        editingSlug,
+        description: importForm.description.value,
+        tags: importForm.tags.value,
+        nivel: importForm.nivel.value,
+        responsavel: importForm.responsavel.value,
+        related,
+        hadImages: uploadedImages.length > 0,
+        updatedAt: new Date().toISOString(),
+      }),
+    )
+  } catch {}
+}
+
+function scheduleAutoSave() {
+  clearTimeout(autoSaveTimer)
+  autoSaveTimer = setTimeout(saveLocalDraft, 700)
+}
+
+function checkLocalDraftRestore() {
+  if (importForm.markdown.value.trim() || importForm.title.value.trim()) return
+  try {
+    const raw = localStorage.getItem(DRAFT_STORAGE_KEY)
+    if (!raw) return
+    const saved = JSON.parse(raw)
+    if (!saved?.markdown && !saved?.title) return
+    pendingRestore = saved
+    const when = saved.updatedAt
+      ? new Date(saved.updatedAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+      : ""
+    const imgNote = saved.hadImages ? " (lembre de reanexar as imagens externas se houver)" : ""
+    $("[data-import-restore-text]").textContent = `Você tem uma edição não salva${when ? ` de ${when}` : ""}${imgNote}.`
+    restoreBanner.hidden = false
+  } catch {}
+}
+
+$("[data-import-restore-btn]").addEventListener("click", () => {
+  if (!pendingRestore) return
+  hydrating = true
+  const s = pendingRestore
+  importForm.markdown.value = s.markdown ?? ""
+  importForm.title.value = s.title ?? ""
+  importForm.description.value = s.description ?? ""
+  importForm.tags.value = s.tags ?? ""
+  importForm.nivel.value = s.nivel === "Admin" ? "Admin" : "N1"
+  importForm.responsavel.value = s.responsavel ?? currentUserFullName
+  editingSlug = s.editingSlug ?? ""
+  slugEditedManually = Boolean(s.slugEditedManually || editingSlug)
+  if (slugEditedManually) importForm.slug.value = s.slug ?? ""
+  if (editingSlug) {
+    $("[data-import-overwrite]").checked = true
+    importOverwriteWrap.hidden = false
+  }
+  renderRelatedList()
+  const relSet = new Set(s.related ?? [])
+  importForm.querySelectorAll('input[name="related"]').forEach((el) => {
+    el.checked = relSet.has(el.value)
+  })
+  if (relSet.size > 0) discRelated.open = true
+  updateRelatedMeta()
+  hydrating = false
+  restoreBanner.hidden = true
+  pendingRestore = null
+  updateVisualPreview()
+  runServerPreview({ silent: true })
+})
+
+$("[data-import-discard-btn]").addEventListener("click", clearLocalDraft)
+
+function scheduleAutoPreview() {
+  clearTimeout(autoPreviewTimer)
+  if (!importForm.markdown.value.trim()) {
+    importAuditCard.hidden = true
+    return
+  }
+  autoPreviewTimer = setTimeout(() => runServerPreview({ silent: true }), 600)
+}
+
+function hydrateFormFromMarkdown(text, fallbackFilename = "", { preserveSlug = "" } = {}) {
+  hydrating = true
   const parsed = parseFrontmatterClient(text)
   const h1 = parsed.body.match(/^\s*#\s+(.+?)\s*$/m)?.[1]?.trim() ?? ""
   const fallbackTitle = fallbackFilename.replace(/\.(md|markdown)$/i, "").replace(/[-_]+/g, " ").trim()
+  const autoDesc = parsed.description || extrairResumoClient(text)
 
   importForm.markdown.value = text
   importForm.title.value = parsed.title || h1 || fallbackTitle
-  importForm.description.value = parsed.description || ""
+  importForm.description.value = autoDesc
   importForm.tags.value = parsed.tags.length ? parsed.tags.join(", ") : ""
   importForm.nivel.value = parsed.nivel === "Admin" ? "Admin" : "N1"
   importForm.responsavel.value = parsed.responsavel || currentUserFullName || ""
 
-  const baseSlug = slugifyClient(fallbackFilename || importForm.title.value)
-  importForm.slug.value = baseSlug
-  slugEditedManually = false
+  if (preserveSlug) {
+    slugEditedManually = true
+    importForm.slug.value = preserveSlug
+  } else {
+    slugEditedManually = false
+    importForm.slug.value = computeAutoSlug(importForm.title.value, fallbackFilename)
+  }
+  hydrating = false
+  renderRelatedList()
   updateVisualPreview()
 }
 
 async function handleIncomingFiles(fileList) {
   const files = [...(fileList ?? [])]
+  const mdFiles = files.filter((f) => /\.(md|markdown)$/i.test(f.name) || f.type.startsWith("text/"))
+  const imgFiles = files.filter((f) => f.type.startsWith("image/") || /\.(png|jpe?g|webp|gif)$/i.test(f.name))
+
   let loadedMd = false
-  for (const file of files) {
-    if (/\.(md|markdown)$/i.test(file.name) || file.type.startsWith("text/")) {
-      uploadedFilename = file.name
-      const text = await file.text()
-      hydrateFormFromMarkdown(text, file.name)
-      loadedMd = true
-    } else if (file.type.startsWith("image/") || /\.(png|jpe?g|webp|gif)$/i.test(file.name)) {
-      const dataBase64 = await fileToBase64(file)
-      const existsIdx = uploadedImages.findIndex((i) => i.name.toLowerCase() === file.name.toLowerCase())
-      const entry = { name: file.name, dataBase64, alt: file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ") }
-      if (existsIdx >= 0) uploadedImages[existsIdx] = entry
-      else uploadedImages.push(entry)
+  if (mdFiles.length > 0) {
+    const chosen = mdFiles[0]
+    hideNextBar()
+    editingSlug = ""
+    $("[data-import-overwrite]").checked = false
+    importOverwriteWrap.hidden = true
+    uploadedFilename = chosen.name
+    const text = await chosen.text()
+    hydrateFormFromMarkdown(text, chosen.name)
+    loadedMd = true
+    if (mdFiles.length > 1) {
+      importFeedback.textContent = `Foram detectados ${mdFiles.length} arquivos Markdown. Carregamos "${chosen.name}" — importe um por vez para revisar com calma.`
+      importFeedback.dataset.tone = ""
     }
   }
+
+  for (const file of imgFiles) {
+    const dataBase64 = await fileToBase64(file)
+    const existsIdx = uploadedImages.findIndex((i) => i.name.toLowerCase() === file.name.toLowerCase())
+    const entry = { name: file.name, dataBase64, alt: file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ") }
+    if (existsIdx >= 0) uploadedImages[existsIdx] = entry
+    else uploadedImages.push(entry)
+  }
+
   renderThumbs()
   updateVisualPreview()
+  scheduleAutoSave()
   if (loadedMd) {
     selectViewMode("preview")
-    await runServerPreview()
+    await runServerPreview({ silent: true })
+  } else if (imgFiles.length > 0 && importForm.markdown.value.trim()) {
+    scheduleAutoPreview()
   }
 }
 
-importFilesInput.addEventListener("change", () => handleIncomingFiles(importFilesInput.files))
+importFilesInput.addEventListener("change", () => {
+  handleIncomingFiles(importFilesInput.files)
+  importFilesInput.value = ""
+})
 
 importDropzone.addEventListener("dragover", (e) => {
   e.preventDefault()
@@ -575,20 +947,49 @@ importForm.markdown.addEventListener("paste", async (e) => {
   ta.value = ta.value.slice(0, start) + snippet + ta.value.slice(ta.selectionEnd ?? start)
   renderThumbs()
   updateVisualPreview()
+  scheduleAutoPreview()
+  scheduleAutoSave()
 })
 
 importForm.title.addEventListener("input", () => {
-  if (!slugEditedManually) importForm.slug.value = slugifyClient(importForm.title.value)
+  if (!slugEditedManually) importForm.slug.value = computeAutoSlug(importForm.title.value, uploadedFilename)
+  renderRelatedList()
   updateVisualPreview()
+  scheduleAutoPreview()
+  scheduleAutoSave()
 })
 importForm.slug.addEventListener("input", () => {
-  slugEditedManually = true
+  slugEditedManually = Boolean(importForm.slug.value.trim())
   updateVisualPreview()
+  scheduleAutoPreview()
+  scheduleAutoSave()
 })
-for (const field of [importForm.description, importForm.tags, importForm.responsavel, importForm.nivel, importForm.markdown]) {
-  field.addEventListener("input", updateVisualPreview)
-  field.addEventListener("change", updateVisualPreview)
+resetSlugBtn.addEventListener("click", () => {
+  slugEditedManually = false
+  importForm.slug.value = computeAutoSlug(importForm.title.value, uploadedFilename)
+  updateVisualPreview()
+  scheduleAutoPreview()
+  scheduleAutoSave()
+})
+importForm.tags.addEventListener("input", () => {
+  renderRelatedList()
+  updateVisualPreview()
+  scheduleAutoPreview()
+  scheduleAutoSave()
+})
+for (const field of [importForm.description, importForm.responsavel, importForm.nivel, importForm.markdown]) {
+  field.addEventListener("input", () => {
+    updateVisualPreview()
+    scheduleAutoPreview()
+    scheduleAutoSave()
+  })
+  field.addEventListener("change", () => {
+    updateVisualPreview()
+    scheduleAutoPreview()
+    scheduleAutoSave()
+  })
 }
+$("[data-import-overwrite]").addEventListener("change", () => scheduleAutoPreview())
 
 suggestSlugBtn.addEventListener("click", () => {
   if (!lastSuggestedSlug) return
@@ -596,19 +997,20 @@ suggestSlugBtn.addEventListener("click", () => {
   slugEditedManually = true
   suggestSlugBtn.hidden = true
   updateVisualPreview()
-  runServerPreview()
+  runServerPreview({ silent: true })
+  scheduleAutoSave()
 })
 
-function appendTagChip(tag) {
-  const atuais = importForm.tags.value
-    .split(",")
-    .map((t) => t.trim())
-    .filter(Boolean)
-  if (!atuais.includes(tag)) {
-    atuais.push(tag)
-    importForm.tags.value = atuais.join(", ")
-    updateVisualPreview()
-  }
+function toggleTagChip(tag) {
+  const atuais = getCurrentTags()
+  const idx = atuais.indexOf(tag)
+  if (idx >= 0) atuais.splice(idx, 1)
+  else atuais.push(tag)
+  importForm.tags.value = atuais.join(", ")
+  renderRelatedList()
+  updateVisualPreview()
+  scheduleAutoPreview()
+  scheduleAutoSave()
 }
 
 $("[data-import-related-filter]").addEventListener("input", (e) => {
@@ -645,25 +1047,34 @@ function renderDraftsList(drafts) {
 async function editDraft(slug) {
   try {
     const data = await api(`/api/admin/drafts/${encodeURIComponent(slug)}`)
+    hideNextBar()
+    clearLocalDraft()
+    editingSlug = data.slug
     uploadedFilename = `${data.slug}.md`
-    hydrateFormFromMarkdown(data.markdown, uploadedFilename)
-    importForm.slug.value = data.slug
-    slugEditedManually = true
+    hydrateFormFromMarkdown(data.markdown, uploadedFilename, { preserveSlug: data.slug })
     $("[data-import-overwrite]").checked = true
     importOverwriteWrap.hidden = false
+    discSlug.open = true
     selectViewMode("preview")
     window.scrollTo({ top: 0, behavior: "smooth" })
-    await runServerPreview()
+    await runServerPreview({ silent: true })
   } catch (err) {
     importFeedback.textContent = err.message
     importFeedback.dataset.tone = "error"
   }
 }
 
+$("[data-import-cancel-edit]").addEventListener("click", () => {
+  resetImportForm()
+  importFeedback.textContent = "Edição cancelada. Pronto para novo rascunho."
+  importFeedback.dataset.tone = ""
+})
+
 async function removeDraft(d) {
   if (!confirm(`Excluir o rascunho "${d.title}" (${d.path})? Esta ação remove o arquivo de 00_Rascunhos/.`)) return
   try {
     await api(`/api/admin/drafts/${encodeURIComponent(d.slug)}`, { method: "DELETE", body: {} })
+    if (editingSlug === d.slug) resetImportForm()
     importFeedback.textContent = `Rascunho ${d.path} excluído.`
     importFeedback.dataset.tone = "success"
     await loadImportCatalog()
@@ -683,7 +1094,18 @@ function openPromote(d) {
   $("[data-promote-feedback]").textContent = ""
   const select = $("[data-promote-select]")
   select.replaceChildren(...catalogCache.shelves.map((s) => h("option", { value: s.id }, s.label)))
-  if (d.nivel === "Admin") select.value = "02_Restrito_Admin"
+  const sugHint = $("[data-promote-suggestion]")
+  if (d.suggestedShelf?.id && catalogCache.shelves.some((s) => s.id === d.suggestedShelf.id)) {
+    select.value = d.suggestedShelf.id
+    sugHint.textContent = `${d.suggestedShelf.reason}.`
+    sugHint.hidden = false
+  } else if (d.nivel === "Admin") {
+    select.value = "02_Restrito_Admin"
+    sugHint.textContent = "Sugerida pelo público Restrito Admin."
+    sugHint.hidden = false
+  } else {
+    sugHint.hidden = true
+  }
   promoteDialog.showModal()
 }
 $("[data-promote-cancel]").addEventListener("click", () => promoteDialog.close())
@@ -697,8 +1119,9 @@ promoteForm.addEventListener("submit", async (e) => {
       body: { destination: promoteForm.destination.value },
     })
     promoteDialog.close()
-    importFeedback.textContent = `Rascunho promovido para ${res.to}. Agora clique em "Publicar atualização" na aba Publicação & Versões.`
-    importFeedback.dataset.tone = "success"
+    if (editingSlug === promoteTarget.slug) resetImportForm()
+    importFeedback.textContent = ""
+    showPromotedNextBar(res.to)
     await loadImportCatalog()
   } catch (err) {
     fb.textContent = err.message
@@ -723,9 +1146,13 @@ async function loadImportCatalog() {
           type: "button",
           class: "btn-tertiary btn-sm",
           onclick: () => {
+            hideNextBar()
+            editingSlug = ""
             uploadedFilename = ""
             hydrateFormFromMarkdown(tpl.markdown, "")
             selectViewMode("edit")
+            scheduleAutoPreview()
+            scheduleAutoSave()
           },
         },
         tpl.label,
@@ -736,26 +1163,25 @@ async function loadImportCatalog() {
   $("[data-import-tag-chips]").replaceChildren(
     ...(cat.tags.length
       ? cat.tags.map((tag) =>
-          h("button", { type: "button", class: "chip-btn", onclick: () => appendTagChip(tag) }, `+ ${tag}`),
+          h(
+            "button",
+            {
+              type: "button",
+              class: "chip-btn",
+              "data-tag": tag,
+              "aria-pressed": "false",
+              onclick: () => toggleTagChip(tag),
+            },
+            `+ ${tag}`,
+          ),
         )
       : [h("span", { class: "field-hint" }, "Nenhuma tag cadastrada ainda.")]),
   )
 
-  $("[data-import-related-list]").replaceChildren(
-    ...(cat.guides.length
-      ? cat.guides.map((g) =>
-          h(
-            "label",
-            { class: "related-item", "data-search": `${g.title} ${g.shelf} ${g.tags.join(" ")}`.toLowerCase() },
-            h("input", { type: "checkbox", name: "related", value: g.slug, onchange: updateVisualPreview }),
-            h("span", {}, g.title),
-          ),
-        )
-      : [h("span", { class: "field-hint" }, "Nenhum guia oficial encontrado ainda.")]),
-  )
-
+  renderRelatedList()
   renderDraftsList(cat.drafts ?? [])
   updateVisualPreview()
+  checkLocalDraftRestore()
 }
 
 async function loadImportsHistory() {
@@ -783,7 +1209,8 @@ function collectImportPayload() {
   return {
     markdown: importForm.markdown.value,
     filename: uploadedFilename,
-    slug: importForm.slug.value.trim(),
+    // Quando o slug é automático, enviamos vazio para o servidor calcular a numeração sequencial exata.
+    slug: slugEditedManually ? importForm.slug.value.trim() : "",
     title: importForm.title.value,
     description: importForm.description.value,
     tags: importForm.tags.value,
@@ -799,25 +1226,35 @@ function renderImportPreview(data) {
   importAuditCard.hidden = false
   $("[data-import-target-path]").textContent = data.targetPath
   $("[data-import-preview-md]").textContent = data.markdown
+  if (!slugEditedManually) {
+    importForm.slug.value = data.slug
+    $("[data-disc-slug-meta]").textContent = `Auto: ${data.slug}.md`
+  }
 
   $("[data-import-changes]").replaceChildren(
     ...(data.changes.length ? data.changes.map((c) => h("li", {}, `✓ ${c}`)) : []),
   )
 
   const alerts = []
+  const hasCollisionBlock =
+    Boolean(data.collision?.exists) && !(data.collision.canOverwrite && $("[data-import-overwrite]").checked)
+
   if (data.collision?.exists) {
     lastSuggestedSlug = data.suggestedSlug
     suggestSlugBtn.hidden = false
     suggestSlugBtn.textContent = `Usar ${data.suggestedSlug}`
-    alerts.push(
-      h(
-        "li",
-        { class: "is-blocking" },
-        data.collision.canOverwrite
-          ? `Já existe rascunho em ${data.collision.path}. Marque "Substituir" ou clique em "Usar ${data.suggestedSlug}".`
-          : `Já existe documento em ${data.collision.path}. Clique em "Usar ${data.suggestedSlug}" para salvar uma versão em rascunho.`,
-      ),
-    )
+    discSlug.open = true
+    if (hasCollisionBlock) {
+      alerts.push(
+        h(
+          "li",
+          { class: "is-blocking" },
+          data.collision.canOverwrite
+            ? `Já existe rascunho em ${data.collision.path}. Marque "Substituir" ou clique em "Usar ${data.suggestedSlug}".`
+            : `Já existe documento em ${data.collision.path}. Clique em "Usar ${data.suggestedSlug}" para salvar uma nova versão.`,
+        ),
+      )
+    }
   } else {
     lastSuggestedSlug = ""
     suggestSlugBtn.hidden = true
@@ -825,22 +1262,62 @@ function renderImportPreview(data) {
 
   for (const b of data.validation.blocking) alerts.push(h("li", { class: "is-blocking" }, b))
   for (const w of data.validation.warnings) alerts.push(h("li", { class: "is-warning" }, w))
-  if (alerts.length === 0) alerts.push(h("li", {}, "Nenhum erro ou aviso encontrado. Pronto para salvar em Rascunhos."))
+  if (alerts.length === 0) alerts.push(h("li", {}, "Nenhum erro ou aviso encontrado."))
   $("[data-import-alerts]").replaceChildren(...alerts)
+
+  const blockingCount = data.validation.blocking.length + (hasCollisionBlock ? 1 : 0)
+  const warnCount = data.validation.warnings.length
+  if (blockingCount > 0) {
+    importAuditCard.dataset.status = "error"
+    importStatusBadge.className = "badge badge-error"
+    importStatusBadge.textContent = hasCollisionBlock ? "Conflito de nome" : `${blockingCount} erro(s) grave(s)`
+    importAuditSummary.textContent = "Ver o que precisa corrigir"
+    importAuditDetails.open = true
+  } else if (warnCount > 0) {
+    importAuditCard.dataset.status = "warn"
+    importStatusBadge.className = "badge badge-warning"
+    importStatusBadge.textContent = `${warnCount} aviso(s)`
+    importAuditSummary.textContent = `${data.changes.length} ajuste(s) · ver avisos`
+    importAuditDetails.open = true
+  } else {
+    importAuditCard.dataset.status = "ok"
+    importStatusBadge.className = "badge badge-success"
+    importStatusBadge.textContent = "Pronto para salvar"
+    importAuditSummary.textContent = `${data.changes.length} ajuste(s) automático(s)`
+    importAuditDetails.open = false
+  }
 
   importOverwriteWrap.hidden = !(data.collision?.exists && data.collision?.canOverwrite)
 }
 
-async function runServerPreview() {
-  if (!importForm.markdown.value.trim()) return
-  importFeedback.textContent = "Conferindo documento…"
-  importFeedback.dataset.tone = ""
+async function runServerPreview({ silent = false } = {}) {
+  if (!importForm.markdown.value.trim()) {
+    importAuditCard.hidden = true
+    return
+  }
+  const mySeq = ++previewSeq
+  if (!silent) {
+    importFeedback.textContent = "Revalidando documento…"
+    importFeedback.dataset.tone = ""
+  } else {
+    importStatusBadge.className = "badge badge-neutral"
+    importStatusBadge.textContent = "Conferindo…"
+    importAuditCard.hidden = false
+  }
   try {
     const data = await api("/api/admin/import/preview", { method: "POST", body: collectImportPayload() })
+    if (mySeq !== previewSeq) return
     renderImportPreview(data)
-    importFeedback.textContent = "Conferência atualizada."
-    importFeedback.dataset.tone = "success"
+    if (!silent) {
+      importFeedback.textContent = "Conferência atualizada."
+      importFeedback.dataset.tone = "success"
+    }
   } catch (err) {
+    if (mySeq !== previewSeq) return
+    importAuditCard.hidden = false
+    importAuditCard.dataset.status = "error"
+    importStatusBadge.className = "badge badge-error"
+    importStatusBadge.textContent = "Erro"
     importFeedback.textContent = err.message
     importFeedback.dataset.tone = "error"
   }
@@ -869,12 +1346,16 @@ $("[data-import-ai-btn]").addEventListener("click", async () => {
     if (adapted.description) importForm.description.value = adapted.description
     if (adapted.tags?.length) importForm.tags.value = adapted.tags.join(", ")
     if (adapted.markdown) importForm.markdown.value = adapted.markdown
+    renderRelatedList()
     const suggested = new Set(adapted.related ?? [])
     importForm.querySelectorAll('input[name="related"]').forEach((el) => {
       if (suggested.has(el.value)) el.checked = true
     })
+    if (suggested.size > 0) discRelated.open = true
+    updateRelatedMeta()
     updateVisualPreview()
-    await runServerPreview()
+    await runServerPreview({ silent: true })
+    scheduleAutoSave()
     importFeedback.textContent = `Adaptação com IA (${adapted.model}) concluída. Revise antes de salvar em Rascunhos.`
     importFeedback.dataset.tone = "success"
   } catch (err) {
@@ -885,9 +1366,12 @@ $("[data-import-ai-btn]").addEventListener("click", async () => {
   }
 })
 
-$("[data-import-preview-btn]").addEventListener("click", runServerPreview)
+$("[data-import-preview-btn]").addEventListener("click", () => runServerPreview({ silent: false }))
 
 function resetImportForm() {
+  hydrating = true
+  clearTimeout(autoPreviewTimer)
+  clearTimeout(autoSaveTimer)
   importForm.markdown.value = ""
   importForm.title.value = ""
   importForm.slug.value = ""
@@ -900,34 +1384,52 @@ function resetImportForm() {
   uploadedImages = []
   uploadedFilename = ""
   slugEditedManually = false
+  editingSlug = ""
   lastSuggestedSlug = ""
   suggestSlugBtn.hidden = true
   $("[data-import-overwrite]").checked = false
   importOverwriteWrap.hidden = true
   importAuditCard.hidden = true
+  discSlug.open = false
+  discRelated.open = false
+  discImages.open = false
+  $("[data-import-preview-md]").textContent = "Envie um arquivo ou cole seu texto para visualizar o cabeçalho YAML final."
+  hydrating = false
   renderThumbs()
+  renderRelatedList()
   updateVisualPreview()
 }
 
 $("[data-import-clear-btn]").addEventListener("click", () => {
+  clearLocalDraft()
+  hideNextBar()
   resetImportForm()
   importFeedback.textContent = ""
 })
 
 importForm.addEventListener("submit", async (e) => {
   e.preventDefault()
-  importFeedback.textContent = "Salvando rascunho…"
+  importFeedback.textContent = editingSlug ? "Atualizando rascunho…" : "Salvando rascunho…"
   importFeedback.dataset.tone = ""
   try {
     const res = await api("/api/admin/import/commit", { method: "POST", body: collectImportPayload() })
-    importFeedback.textContent = `Rascunho salvo em ${res.targetPath} (${res.imagesSaved.length} imagem(ns)). Ele aparece abaixo para editar ou promover.`
-    importFeedback.dataset.tone = "success"
+    clearLocalDraft()
+    const savedInfo = {
+      slug: res.slug,
+      path: res.targetPath,
+      title: res.title || res.slug,
+      nivel: res.nivel || "N1",
+      suggestedShelf: res.suggestedShelf,
+      imagesCount: res.imagesSaved.length,
+    }
     resetImportForm()
+    importFeedback.textContent = ""
     await Promise.all([loadImportCatalog(), loadImportsHistory()])
+    showSavedNextBar(savedInfo)
   } catch (err) {
     importFeedback.textContent = err.message
     importFeedback.dataset.tone = "error"
-    await runServerPreview()
+    await runServerPreview({ silent: true })
   }
 })
 

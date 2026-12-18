@@ -17,6 +17,21 @@ export class ImportError extends Error {
   }
 }
 
+const STOPWORDS_SLUG = new Set([
+  "a", "o", "as", "os", "um", "uma", "uns", "umas",
+  "de", "da", "do", "das", "dos", "em", "no", "na", "nos", "nas",
+  "para", "pra", "por", "pelo", "pela", "pelos", "pelas", "com", "sem",
+  "e", "ou", "ao", "aos", "que", "se", "como", "sobre", "seu", "sua", "seus", "suas",
+  "guia", "manual", "passo", "rapido", "novo", "nova",
+])
+
+const REGRAS_ESTANTE = [
+  { folder: /pop|procedimento/i, tags: ["pop", "pops", "procedimento", "procedimentos", "atendimento", "operacao"] },
+  { folder: /primeiro|inicio|onboarding/i, tags: ["onboarding", "portal", "inicio", "primeiros-passos", "bem-vindo"] },
+  { folder: /catalogo|ferramenta|software/i, tags: ["catalogo", "ferramentas", "software", "csv", "instalador"] },
+  { folder: /guia|tecnic/i, tags: ["guia", "tecnico", "documentacao", "boas-praticas", "arquitetura", "configuracao"] },
+]
+
 export function normalizarSlug(texto) {
   return String(texto ?? "")
     .normalize("NFD")
@@ -26,6 +41,180 @@ export function normalizarSlug(texto) {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 80)
+}
+
+export function resumirSlug(texto, maxPalavras = 4, maxChars = 48) {
+  const limpo = String(texto ?? "")
+    .replace(/\.md$/i, "")
+    .replace(/^\d{1,6}[-_\s]+/, "")
+    .replace(/\be-mail\b/gi, "email")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+  const todos = limpo.split(/[^a-z0-9]+/).filter(Boolean)
+  if (todos.length === 0) return ""
+  const filtrados = todos.filter((t) => !STOPWORDS_SLUG.has(t))
+  const base = filtrados.length > 0 ? filtrados : todos
+  const escolhidos = []
+  let tamanho = 0
+  for (const palavra of base) {
+    if (escolhidos.length >= maxPalavras) break
+    const extra = escolhidos.length === 0 ? palavra.length : palavra.length + 1
+    if (escolhidos.length > 0 && tamanho + extra > maxChars) break
+    escolhidos.push(palavra)
+    tamanho += extra
+  }
+  return escolhidos.join("-").slice(0, maxChars).replace(/-+$/g, "")
+}
+
+export function formatarNumeroDoc(num) {
+  return String(num).padStart(3, "0")
+}
+
+export function proximoNumeroGlobal(vaultPath) {
+  let maior = 0
+  const varrer = (dir) => {
+    if (!existsSync(dir)) return
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (e.name.startsWith(".")) continue
+      const full = join(dir, e.name)
+      if (e.isDirectory()) varrer(full)
+      else if (e.name.endsWith(".md") && e.name.toLowerCase() !== "index.md") {
+        const m = e.name.match(/^(\d{1,6})-/)
+        if (m) {
+          const valor = Number(m[1])
+          if (Number.isFinite(valor) && valor > maior) maior = valor
+        }
+      }
+    }
+  }
+  for (const area of AREAS_COLISAO) varrer(join(vaultPath, area))
+  return maior + 1
+}
+
+function limparMarkdownInline(linha) {
+  return String(linha ?? "")
+    .replace(/\s*\{#[^}]*\}/g, "")
+    .replace(/!\[\[[^\]]+\]\]/g, "")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?\\?\|([^\]]+)\]\]/g, "$2")
+    .replace(/\[\[([^\]|#]+)(?:#[^\]]*)?\]\]/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/\*([^*]+)\*/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+function truncarFrase(texto, maxChars = 160) {
+  const limpo = limparMarkdownInline(texto)
+  if (!limpo) return ""
+  const primeiraFrase = limpo.match(/^(.+?[.!?])(?:\s+|$)/)
+  let candidato = primeiraFrase && primeiraFrase[1].length >= 25 ? primeiraFrase[1] : limpo
+  if (candidato.length <= maxChars) return candidato
+  const corte = candidato.slice(0, maxChars - 1)
+  const ultimoEspaco = corte.lastIndexOf(" ")
+  return `${(ultimoEspaco > 60 ? corte.slice(0, ultimoEspaco) : corte).replace(/[,;:\s]+$/, "")}…`
+}
+
+export function extrairResumoAutomatico(corpo) {
+  const linhas = String(corpo ?? "").replace(/\r\n/g, "\n").split("\n")
+  const coletarParagrafo = (inicio) => {
+    let emCodigo = false
+    let buf = []
+    for (let i = inicio; i < linhas.length; i += 1) {
+      const linha = linhas[i]
+      if (/^\s*(`{3,}|~{3,})/.test(linha)) {
+        emCodigo = !emCodigo
+        continue
+      }
+      if (emCodigo) continue
+      const t = linha.trim()
+      if (!t) {
+        if (buf.length > 0) return buf.join(" ")
+        continue
+      }
+      if (/^#{1,6}\s+/.test(t)) {
+        if (buf.length > 0) return buf.join(" ")
+        continue
+      }
+      if (/^(>|[-*]\s+|\d+\.\s+|\||!\[|---+$|\[PENDENTE|\bTODO\b|\bTBD\b)/i.test(t)) {
+        if (buf.length > 0) return buf.join(" ")
+        continue
+      }
+      buf.push(t)
+    }
+    return buf.join(" ")
+  }
+
+  // 1. Prioriza seções introdutórias comuns
+  const idxSecao = linhas.findIndex((l) => /^##\s+(objetivo|vis[aã]o\s+geral|sobre|resumo|introdu[cç][aã]o)\s*(\{#[^}]*\})?\s*$/i.test(l.trim()))
+  if (idxSecao >= 0) {
+    const p = coletarParagrafo(idxSecao + 1)
+    const resumo = truncarFrase(p)
+    if (resumo.length >= 15) return resumo
+  }
+
+  // 2. Fallback: primeiro parágrafo útil do corpo
+  const p = coletarParagrafo(0)
+  const resumo = truncarFrase(p)
+  return resumo.length >= 15 ? resumo : ""
+}
+
+function sugerirEstante({ nivel, tags = [], title = "" }, catalog) {
+  const shelves = catalog?.shelves ?? []
+  if (!shelves.length) return null
+  if (nivel === "Admin") {
+    const restrita = shelves.find((s) => s.id === "02_Restrito_Admin")
+    if (restrita) return { id: restrita.id, label: restrita.label, reason: "Sugerida pelo público Restrito Admin" }
+  }
+
+  const tagsNorm = new Set((tags ?? []).map(normalizarTag).filter(Boolean))
+  const oficiais = shelves.filter((s) => s.id.startsWith("01_Oficial/"))
+
+  // 1. Regras diretas por tag (ex.: #pop -> 04-Procedimentos-POPs)
+  for (const regra of REGRAS_ESTANTE) {
+    const estante = oficiais.find((s) => regra.folder.test(s.folder) || regra.folder.test(s.label))
+    if (!estante) continue
+    const tagMatch = regra.tags.find((t) => tagsNorm.has(t))
+    if (tagMatch) {
+      return { id: estante.id, label: estante.label, reason: `Sugerida pela tag #${tagMatch}` }
+    }
+  }
+
+  // 2. Pontuação por tags em comum com guias já publicados em cada estante
+  if (tagsNorm.size > 0) {
+    const pontos = new Map()
+    for (const g of catalog.guides ?? []) {
+      const estanteId = `01_Oficial/${g.shelf}`
+      let comuns = 0
+      for (const t of g.tags ?? []) {
+        if (tagsNorm.has(normalizarTag(t))) comuns += 1
+      }
+      if (comuns > 0) pontos.set(estanteId, (pontos.get(estanteId) ?? 0) + comuns)
+    }
+    let melhor = null
+    let maior = 0
+    for (const [id, p] of pontos.entries()) {
+      if (p > maior) {
+        maior = p
+        melhor = oficiais.find((s) => s.id === id)
+      }
+    }
+    if (melhor) {
+      return { id: melhor.id, label: melhor.label, reason: "Sugerida por guias com tags em comum" }
+    }
+  }
+
+  // 3. Fallback por palavra-chave no título
+  const titleNorm = normalizarSlug(title)
+  if (/pop|procedimento|limpar|configurar|instalar|redefinir/.test(titleNorm)) {
+    const popShelf = oficiais.find((s) => /pop|procedimento/i.test(s.folder))
+    if (popShelf) return { id: popShelf.id, label: popShelf.label, reason: "Sugerida pelo tipo de procedimento no título" }
+  }
+
+  return oficiais[0] ? { id: oficiais[0].id, label: oficiais[0].label, reason: "Estante padrão" } : { id: shelves[0].id, label: shelves[0].label, reason: "Estante padrão" }
 }
 
 function normalizarTag(tag) {
@@ -100,6 +289,11 @@ function buscarColisao(vaultPath, slug) {
 }
 
 function sugerirSlugLivre(vaultPath, baseSlug) {
+  if (/^\d{1,6}-/.test(baseSlug)) {
+    const resto = baseSlug.replace(/^\d{1,6}-/, "")
+    const prox = `${formatarNumeroDoc(proximoNumeroGlobal(vaultPath))}-${resto}`
+    if (!buscarColisao(vaultPath, prox).exists) return prox
+  }
   const limpo = baseSlug.replace(/-v\d+$/, "")
   for (let n = 2; n < 100; n += 1) {
     const cand = `${limpo}-v${n}`
@@ -108,7 +302,7 @@ function sugerirSlugLivre(vaultPath, baseSlug) {
   return `${limpo}-${Date.now().toString().slice(-4)}`
 }
 
-function listarRascunhos(vaultPath) {
+function listarRascunhos(vaultPath, catalog) {
   const dir = join(vaultPath, "00_Rascunhos")
   if (!existsSync(dir)) return []
   return readdirSync(dir, { withFileTypes: true })
@@ -119,14 +313,19 @@ function listarRascunhos(vaultPath) {
       const { fm } = extrairFrontmatter(content)
       const campos = lerCamposFrontmatter(fm)
       const slug = basename(e.name, ".md")
+      const tags = campos.tags ?? []
+      const title = campos.title || slug
+      const nivel = campos.nivel || "N1"
       return {
         slug,
         path: `00_Rascunhos/${e.name}`,
-        title: campos.title || slug,
+        title,
         description: campos.description || "",
-        nivel: campos.nivel || "N1",
+        tags,
+        nivel,
         responsavel: campos.responsavel || "",
         ultima_revisao: campos.ultima_revisao || "",
+        suggestedShelf: sugerirEstante({ nivel, tags, title }, catalog),
       }
     })
     .sort((a, b) => (b.ultima_revisao || "").localeCompare(a.ultima_revisao || "") || a.title.localeCompare(b.title, "pt-BR"))
@@ -370,14 +569,30 @@ export function createImporter({ db, vaultPath, publisher }) {
     })
 
     const title = tituloExtraido || String(payload?.filename ?? "").replace(/\.md$/i, "").trim() || "Novo Guia"
-    // Prioridade: slug explícito > título > nome do arquivo enviado (permite resolver conflito mudando slug ou título)
-    const slug = normalizarSlug(payload?.slug || title || payload?.filename)
+    // Slug explícito preserva nome (ex.: edição de rascunho ou ajuste manual).
+    // Sem slug explícito, aplica automaticamente numeração sequencial global + nome resumido (ex.: 001-email-corporativo-assinatura).
+    const slugInformado = String(payload?.slug ?? "").trim()
+    let slug
+    if (slugInformado) {
+      slug = normalizarSlug(slugInformado)
+    } else {
+      const numero = formatarNumeroDoc(proximoNumeroGlobal(vaultPath))
+      const resumo = resumirSlug(title || payload?.filename) || "novo-guia"
+      slug = `${numero}-${resumo}`
+      changes.push(`Nome sequencial gerado automaticamente: \`${slug}.md\``)
+    }
     if (!slug) throw new ImportError(400, "Não foi possível gerar um nome de arquivo válido a partir do título")
 
-    const description =
-      String(payload?.description ?? "").trim() ||
-      existentes.description ||
-      `Guia operacional sobre ${title}.`
+    let description = String(payload?.description ?? "").trim() || existentes.description
+    if (!description) {
+      const autoDesc = extrairResumoAutomatico(corpoSemH1)
+      if (autoDesc) {
+        description = autoDesc
+        changes.push("Resumo em 1 linha extraído automaticamente do texto")
+      } else {
+        description = `Guia operacional sobre ${title}.`
+      }
+    }
 
     const tagsFornecidas = Array.isArray(payload?.tags)
       ? payload.tags
@@ -431,9 +646,12 @@ export function createImporter({ db, vaultPath, publisher }) {
       }
     }
 
+    const suggestedShelf = sugerirEstante({ nivel, tags, title }, catalog)
+
     return {
       slug,
       suggestedSlug,
+      suggestedShelf,
       targetPath,
       frontmatter,
       markdown: markdownFinal,
@@ -446,12 +664,18 @@ export function createImporter({ db, vaultPath, publisher }) {
   }
 
   return {
-    catalog: () => ({
-      ...listCatalog(vaultPath),
-      drafts: listarRascunhos(vaultPath),
-      templates: listarTemplates(vaultPath),
-      aiEnabled: false,
-    }),
+    catalog: () => {
+      const cat = listCatalog(vaultPath)
+      const nextNumber = proximoNumeroGlobal(vaultPath)
+      return {
+        ...cat,
+        nextNumber,
+        nextPrefix: formatarNumeroDoc(nextNumber),
+        drafts: listarRascunhos(vaultPath, cat),
+        templates: listarTemplates(vaultPath),
+        aiEnabled: false,
+      }
+    },
 
     readDraft: (rawSlug) => {
       const slug = normalizarSlug(rawSlug)
@@ -590,7 +814,13 @@ export function createImporter({ db, vaultPath, publisher }) {
         return {
           ok: true,
           slug: res.slug,
+          title: res.frontmatter.title,
+          description: res.frontmatter.description,
+          tags: res.frontmatter.tags,
+          nivel: res.frontmatter.nivel,
+          responsavel: res.frontmatter.responsavel,
           targetPath: res.targetPath,
+          suggestedShelf: res.suggestedShelf,
           imagesSaved: stagedImgs.map((i) => i.savedName),
           changes: res.changes,
           warnings: res.validation.warnings,

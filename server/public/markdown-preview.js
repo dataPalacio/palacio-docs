@@ -45,6 +45,14 @@ export function parseFrontmatterClient(raw) {
   }
 }
 
+const STOPWORDS_SLUG = new Set([
+  "a", "o", "as", "os", "um", "uma", "uns", "umas",
+  "de", "da", "do", "das", "dos", "em", "no", "na", "nos", "nas",
+  "para", "pra", "por", "pelo", "pela", "pelos", "pelas", "com", "sem",
+  "e", "ou", "ao", "aos", "que", "se", "como", "sobre", "seu", "sua", "seus", "suas",
+  "guia", "manual", "passo", "rapido", "novo", "nova",
+])
+
 export function slugifyClient(text) {
   return String(text ?? "")
     .normalize("NFD")
@@ -54,6 +62,88 @@ export function slugifyClient(text) {
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 80)
+}
+
+export function resumirSlugClient(text, maxPalavras = 4, maxChars = 48) {
+  const limpo = String(text ?? "")
+    .replace(/\.md$/i, "")
+    .replace(/^\d{1,6}[-_\s]+/, "")
+    .replace(/\be-mail\b/gi, "email")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+  const todos = limpo.split(/[^a-z0-9]+/).filter(Boolean)
+  if (todos.length === 0) return ""
+  const filtrados = todos.filter((t) => !STOPWORDS_SLUG.has(t))
+  const base = filtrados.length > 0 ? filtrados : todos
+  const escolhidos = []
+  let tamanho = 0
+  for (const palavra of base) {
+    if (escolhidos.length >= maxPalavras) break
+    const extra = escolhidos.length === 0 ? palavra.length : palavra.length + 1
+    if (escolhidos.length > 0 && tamanho + extra > maxChars) break
+    escolhidos.push(palavra)
+    tamanho += extra
+  }
+  return escolhidos.join("-").slice(0, maxChars).replace(/-+$/g, "")
+}
+
+export function extrairResumoClient(markdown) {
+  const { body } = parseFrontmatterClient(markdown)
+  const lines = String(body ?? "").replace(/\r\n/g, "\n").split("\n")
+  const limpar = (s) =>
+    String(s ?? "")
+      .replace(/\s*\{#[^}]*\}/g, "")
+      .replace(/!\[\[[^\]]+\]\]/g, "")
+      .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+      .replace(/\[\[([^\]|#]+)(?:#[^\]|]*)?\\?\|([^\]]+)\]\]/g, "$2")
+      .replace(/\[\[([^\]|#]+)(?:#[^\]]*)?\]\]/g, "$1")
+      .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/\*([^*]+)\*/g, "$1")
+      .replace(/\s+/g, " ")
+      .trim()
+  const truncar = (s) => {
+    const t = limpar(s)
+    if (!t) return ""
+    const m = t.match(/^(.+?[.!?])(?:\s+|$)/)
+    const cand = m && m[1].length >= 25 ? m[1] : t
+    if (cand.length <= 160) return cand
+    const corte = cand.slice(0, 159)
+    const sp = corte.lastIndexOf(" ")
+    return `${(sp > 60 ? corte.slice(0, sp) : corte).replace(/[,;:\s]+$/, "")}…`
+  }
+  const coletar = (inicio) => {
+    let code = false
+    const buf = []
+    for (let i = inicio; i < lines.length; i += 1) {
+      const l = lines[i]
+      if (/^\s*(`{3,}|~{3,})/.test(l)) {
+        code = !code
+        continue
+      }
+      if (code) continue
+      const t = l.trim()
+      if (!t) {
+        if (buf.length) return buf.join(" ")
+        continue
+      }
+      if (/^(#{1,6}\s+|>|[-*]\s+|\d+\.\s+|\||!\[|---+$|\[PENDENTE|\bTODO\b|\bTBD\b)/i.test(t)) {
+        if (buf.length) return buf.join(" ")
+        continue
+      }
+      buf.push(t)
+    }
+    return buf.join(" ")
+  }
+  const idx = lines.findIndex((l) => /^##\s+(objetivo|vis[aã]o\s+geral|sobre|resumo|introdu[cç][aã]o)\s*(\{#[^}]*\})?\s*$/i.test(l.trim()))
+  if (idx >= 0) {
+    const r = truncar(coletar(idx + 1))
+    if (r.length >= 15) return r
+  }
+  const r = truncar(coletar(0))
+  return r.length >= 15 ? r : ""
 }
 
 function resolveImageSrc(name, imageMap, base64Refs) {
