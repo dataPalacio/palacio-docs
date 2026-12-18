@@ -1,5 +1,6 @@
 import express, { Router } from "express"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync, statSync } from "node:fs"
+import { extname, resolve } from "node:path"
 import { hashPassword } from "../services/auth.js"
 import { AiError } from "../services/ai-adapter.js"
 import { ImportError } from "../services/importer.js"
@@ -171,6 +172,21 @@ export function adminRoutes(db, publisher, vaultPath, importer, aiAdapter) {
       "/api/admin/drafts/:slug/promote",
       importing((req) => importer.promoteDraft({ slug: req.params.slug, destination: req.body?.destination })),
     )
+
+    // Serve imagens de vault/_anexos/ ao vivo para a prévia visual de rascunhos ainda não publicados (restrito a Admin).
+    const EXT_ANEXO_PREVIEW = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif"])
+    router.get("/api/admin/anexo/*path", (req, res) => {
+      const partes = Array.isArray(req.params.path) ? req.params.path : [String(req.params.path ?? "")]
+      const rel = partes.join("/").replace(/\\/g, "/").replace(/^\/+/, "")
+      if (!rel || rel.includes("..")) return res.status(400).end()
+      const baseDir = resolve(vaultPath, "_anexos")
+      const alvo = resolve(baseDir, ...rel.split("/"))
+      if (!alvo.startsWith(`${baseDir}\\`) && !alvo.startsWith(`${baseDir}/`)) return res.status(403).end()
+      if (!EXT_ANEXO_PREVIEW.has(extname(alvo).toLowerCase())) return res.status(403).end()
+      if (!existsSync(alvo) || !statSync(alvo).isFile()) return res.status(404).end()
+      res.set("Cache-Control", "private, no-cache")
+      res.sendFile(alvo)
+    })
     router.post("/api/admin/import/ai-adapt", async (req, res, next) => {
       try {
         if (!aiAdapter?.enabled) {

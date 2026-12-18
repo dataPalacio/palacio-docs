@@ -65,3 +65,31 @@ test("mascara base64 antes de enviar ao OpenRouter, restaura depois e filtra lin
   assert.deepEqual(res.related, ["como-usar-software-1"])
   assert.equal(res.title, "Software 2 — Como usar")
 })
+
+test("bloqueia se o frontmatter tiver nivel Admin mesmo com payload N1 e rejeita se IA omitir imagem base64", async () => {
+  const aiDropImg = createAiAdapter({
+    enabled: true,
+    apiKey: "sk-or-teste",
+    fetchImpl: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        choices: [{ message: { content: JSON.stringify({ title: "T", description: "D", tags: ["a"], related: [], markdown: "## Sem imagem" }) } }],
+      }),
+    }),
+  })
+
+  await assert.rejects(
+    () => aiDropImg.adapt({ markdown: "---\nnivel: Admin\n---\nSegredo.", nivel: "N1", allowRestricted: false }),
+    (err) => err.status === 400,
+  )
+
+  await assert.rejects(
+    () =>
+      aiDropImg.adapt({
+        markdown: "![Tela](data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB)",
+        nivel: "N1",
+      }),
+    (err) => err.status === 502,
+  )
+})

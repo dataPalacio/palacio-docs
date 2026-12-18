@@ -1,5 +1,6 @@
 // Painel Admin: JS puro, sem build. Todo conteúdo vindo do banco entra via textContent (nunca innerHTML).
 import {
+  extractFirstHeadingOutsideCode,
   extrairResumoClient,
   parseFrontmatterClient,
   renderPortalPreview,
@@ -158,30 +159,49 @@ publishBtn.addEventListener("click", async () => {
 
     const auditBox = $("[data-preview-audit]")
     const confirmBtn = $("[data-preview-confirm]")
-    const hasBlocking = (audit?.officialBlockingCount ?? 0) > 0
-    const hasWarnings = (audit?.warningCount ?? 0) > 0 || (audit?.blockingCount ?? 0) > 0
-    if (hasWarnings) {
+    const officialBlocking = audit?.officialBlockingCount ?? 0
+    const totalBlocking = audit?.blockingCount ?? 0
+    const nonOfficialBlocking = Math.max(0, totalBlocking - officialBlocking)
+    const warnCount = audit?.warningCount ?? 0
+    const hasBlocking = officialBlocking > 0
+    const hasAlerts = totalBlocking > 0 || warnCount > 0
+
+    if (hasAlerts) {
       auditBox.hidden = false
       auditBox.classList.toggle("has-blocking", hasBlocking)
-      const items = []
+      // Erros graves de 01_Oficial sempre primeiro (nunca truncados); depois outros bloqueantes; depois avisos.
+      const blockingOficiais = []
+      const outrosBloqueantes = []
+      const avisos = []
       for (const f of audit.files ?? []) {
         for (const b of f.blocking) {
-          const isOficial = f.area === "01_Oficial"
-          items.push(h("li", { class: isOficial ? "is-blocking" : "is-warning" }, `${f.path}: ${b}`))
+          if (f.area === "01_Oficial") blockingOficiais.push(h("li", { class: "is-blocking" }, `${f.path}: ${b}`))
+          else outrosBloqueantes.push(h("li", { class: "is-warning" }, `${f.path}: ${b}`))
         }
-        for (const w of f.warnings.slice(0, 3)) {
-          items.push(h("li", { class: "is-warning" }, `${f.path}: ${w}`))
+        for (const w of f.warnings) {
+          avisos.push(h("li", { class: "is-warning" }, `${f.path}: ${w}`))
         }
       }
+      const maxAvisos = 12
+      const avisosVisiveis = avisos.slice(0, maxAvisos)
+      const extras = avisos.length - avisosVisiveis.length
+      const items = [...blockingOficiais, ...outrosBloqueantes, ...avisosVisiveis]
+      if (extras > 0) {
+        items.push(h("li", { class: "is-warning" }, `… e mais ${extras} aviso(s) adicionais no vault.`))
+      }
+
+      let resumoAuditoria
+      if (hasBlocking) {
+        resumoAuditoria = `Publicação bloqueada: ${officialBlocking} erro(s) grave(s) em documento(s) oficial(is). Corrija antes de publicar.`
+      } else {
+        const partes = []
+        if (nonOfficialBlocking > 0) partes.push(`${nonOfficialBlocking} pendência(s) em rascunhos/restrito`)
+        if (warnCount > 0) partes.push(`${warnCount} aviso(s)`)
+        resumoAuditoria = `Conferência automática: ${partes.join(" e ")} (não impedem a publicação).`
+      }
       auditBox.replaceChildren(
-        h(
-          "strong",
-          {},
-          hasBlocking
-            ? `Publicação bloqueada: ${audit.officialBlockingCount} erro(s) grave(s) em documento(s) oficial(is). Corrija antes de publicar.`
-            : `Conferência automática: ${audit.warningCount} aviso(s) encontrado(s) (não impedem a publicação).`,
-        ),
-        items.length ? h("ul", { class: "audit-list" }, ...items.slice(0, 12)) : null,
+        h("strong", {}, resumoAuditoria),
+        items.length ? h("ul", { class: "audit-list" }, ...items) : null,
       )
     } else {
       auditBox.hidden = true
@@ -417,7 +437,7 @@ const restoreBanner = $("[data-import-restore-banner]")
 const nextBar = $("[data-import-next-bar]")
 const commitBtn = $("[data-import-commit-btn]")
 
-let uploadedImages = [] // [{ name, dataBase64, alt }]
+let uploadedImages = [] // [{ name, dataBase64, alt, altEdited }]
 let uploadedFilename = ""
 let slugEditedManually = false
 let editingSlug = ""
@@ -436,9 +456,11 @@ let currentUserFullName = ""
 let autoPreviewTimer = null
 let autoSaveTimer = null
 let previewSeq = 0
-let lastSavedDraft = null
+let pasteImageSeq = 0
+let extractedBase64Count = 0
 let pendingRestore = null
 let hydrating = false
+let submittingImport = false
 
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
@@ -491,7 +513,6 @@ function hideNextBar() {
 }
 
 function showSavedNextBar(draftObj) {
-  lastSavedDraft = draftObj
   nextBar.hidden = false
   $("[data-import-next-text]").textContent = `Rascunho salvo em ${draftObj.path} (${draftObj.imagesCount ?? 0} imagem(ns)).`
   $("[data-import-next-actions]").replaceChildren(
@@ -499,11 +520,13 @@ function showSavedNextBar(draftObj) {
     h("button", { type: "button", class: "btn-tertiary btn-sm", onclick: () => editDraft(draftObj.slug) }, "Continuar editando"),
     h("button", { type: "button", class: "link-btn", onclick: hideNextBar }, "Fechar"),
   )
+  nextBar.scrollIntoView({ behavior: "smooth", block: "nearest" })
 }
 
-function showPromotedNextBar(toPath) {
+function showPromotedNextBar(toPath, warnings = []) {
   nextBar.hidden = false
-  $("[data-import-next-text]").textContent = `Rascunho promovido para ${toPath}. Falta apenas publicar para ir ao ar.`
+  const warnNote = warnings.length ? ` (${warnings.length} aviso(s) não bloqueante(s) na conferência)` : ""
+  $("[data-import-next-text]").textContent = `Rascunho promovido para ${toPath}${warnNote}. Falta apenas publicar para ir ao ar.`
   $("[data-import-next-actions]").replaceChildren(
     h(
       "button",
@@ -520,6 +543,7 @@ function showPromotedNextBar(toPath) {
     ),
     h("button", { type: "button", class: "link-btn", onclick: hideNextBar }, "Fechar"),
   )
+  nextBar.scrollIntoView({ behavior: "smooth", block: "nearest" })
 }
 
 /* Alternância entre Visualização formatada / Editar Markdown / YAML final */
@@ -569,14 +593,18 @@ document.querySelectorAll("[data-md-action]").forEach((btn) => {
       selEnd = start + needLeadNl.length + lines.join("\n").length
     } else if (action === "tip") {
       const text = selected || "Explique como confirmar que deu certo."
-      insert = `${needLeadNl}> [!tip] Verificação\n> ${text}${needTrailNl}`
-      selStart = start + needLeadNl.length + 22
-      selEnd = selStart + text.length
+      const prefix = "> [!tip] Verificação\n> "
+      const quoted = text.split("\n").join("\n> ")
+      insert = `${needLeadNl}${prefix}${quoted}${needTrailNl}`
+      selStart = start + needLeadNl.length + prefix.length
+      selEnd = selStart + quoted.length
     } else if (action === "warning") {
       const text = selected || "Descreva o cuidado antes de executar este passo."
-      insert = `${needLeadNl}> [!warning] Atenção\n> ${text}${needTrailNl}`
-      selStart = start + needLeadNl.length + 22
-      selEnd = selStart + text.length
+      const prefix = "> [!warning] Atenção\n> "
+      const quoted = text.split("\n").join("\n> ")
+      insert = `${needLeadNl}${prefix}${quoted}${needTrailNl}`
+      selStart = start + needLeadNl.length + prefix.length
+      selEnd = selStart + quoted.length
     } else if (action === "code") {
       const text = selected || "comando-exemplo"
       insert = `${needLeadNl}\`\`\`text\n${text}\n\`\`\`${needTrailNl}`
@@ -671,14 +699,17 @@ function updateRelatedMeta(suggestedCount) {
 function updateVisualPreview() {
   const imageMap = new Map()
   for (const img of uploadedImages) {
-    imageMap.set(img.name.toLowerCase(), img.dataBase64)
+    imageMap.set(img.name.toLowerCase(), { src: img.dataBase64, alt: img.alt, altEdited: Boolean(img.altEdited), name: img.name })
   }
   const selectedSlugs = new Set([...importForm.querySelectorAll('input[name="related"]:checked')].map((el) => el.value))
-  const relatedTitles = catalogCache.guides.filter((g) => selectedSlugs.has(g.slug)).map((g) => g.title)
+  const relatedItems = catalogCache.guides.filter((g) => selectedSlugs.has(g.slug)).map((g) => ({ slug: g.slug, title: g.title }))
   const tags = getCurrentTags()
 
   const slug = effectiveSlugForDisplay()
-  if (!slugEditedManually) importForm.slug.value = slug
+  // Não sobrescreve o input de slug enquanto o usuário está apagando/editando nele.
+  if (!slugEditedManually && document.activeElement !== importForm.slug) {
+    importForm.slug.value = slug
+  }
   $("[data-import-target-path]").textContent = `00_Rascunhos/${slug}.md`
   $("[data-disc-slug-meta]").textContent = slugEditedManually ? `${slug}.md` : `Auto: ${slug}.md`
   syncTagChipsState()
@@ -691,16 +722,23 @@ function updateVisualPreview() {
     nivel: importForm.nivel.value,
     responsavel: importForm.responsavel.value.trim(),
     markdown: importForm.markdown.value,
-    relatedTitles,
+    relatedItems,
     imageMap,
   })
   $("[data-import-visual-preview]").replaceChildren(article)
 }
 
-function renderThumbs() {
+function updateImagesHint() {
   const hint = $("[data-import-images-hint]")
-  hint.textContent = uploadedImages.length ? `${uploadedImages.length} pronta(s)` : "Nenhuma"
-  if (uploadedImages.length > 0) discImages.open = true
+  const parts = []
+  if (uploadedImages.length > 0) parts.push(`${uploadedImages.length} anexada(s)`)
+  if (extractedBase64Count > 0) parts.push(`${extractedBase64Count} base64`)
+  hint.textContent = parts.length ? parts.join(" · ") : "Nenhuma"
+  if (uploadedImages.length > 0 || extractedBase64Count > 0) discImages.open = true
+}
+
+function renderThumbs() {
+  updateImagesHint()
 
   $("[data-import-thumbs]").replaceChildren(
     ...uploadedImages.map((img, idx) =>
@@ -719,6 +757,7 @@ function renderThumbs() {
             value: img.alt ?? "",
             oninput: (e) => {
               uploadedImages[idx].alt = e.target.value
+              uploadedImages[idx].altEdited = true
               updateVisualPreview()
               scheduleAutoPreview()
             },
@@ -820,6 +859,7 @@ $("[data-import-restore-btn]").addEventListener("click", () => {
   if (editingSlug) {
     $("[data-import-overwrite]").checked = true
     importOverwriteWrap.hidden = false
+    discSlug.open = true
   }
   renderRelatedList()
   const relSet = new Set(s.related ?? [])
@@ -841,24 +881,42 @@ function scheduleAutoPreview() {
   clearTimeout(autoPreviewTimer)
   if (!importForm.markdown.value.trim()) {
     importAuditCard.hidden = true
+    extractedBase64Count = 0
+    updateImagesHint()
+    $("[data-import-preview-md]").textContent = "Envie um arquivo ou cole seu texto para visualizar o cabeçalho YAML final."
     return
   }
   autoPreviewTimer = setTimeout(() => runServerPreview({ silent: true }), 600)
 }
 
-function hydrateFormFromMarkdown(text, fallbackFilename = "", { preserveSlug = "" } = {}) {
+function clearRelatedChecks() {
+  importForm.querySelectorAll('input[name="related"]').forEach((el) => {
+    el.checked = false
+  })
+}
+
+function hydrateFormFromMarkdown(text, fallbackFilename = "", { preserveSlug = "", isTemplate = false, clearAttachments = false } = {}) {
   hydrating = true
   const parsed = parseFrontmatterClient(text)
-  const h1 = parsed.body.match(/^\s*#\s+(.+?)\s*$/m)?.[1]?.trim() ?? ""
+  const h1 = extractFirstHeadingOutsideCode(parsed.body)
   const fallbackTitle = fallbackFilename.replace(/\.(md|markdown)$/i, "").replace(/[-_]+/g, " ").trim()
   const autoDesc = parsed.description || extrairResumoClient(text)
+
+  if (clearAttachments) {
+    uploadedImages = []
+    extractedBase64Count = 0
+    discImages.open = false
+  }
+  clearRelatedChecks()
 
   importForm.markdown.value = text
   importForm.title.value = parsed.title || h1 || fallbackTitle
   importForm.description.value = autoDesc
   importForm.tags.value = parsed.tags.length ? parsed.tags.join(", ") : ""
   importForm.nivel.value = parsed.nivel === "Admin" ? "Admin" : "N1"
-  importForm.responsavel.value = parsed.responsavel || currentUserFullName || ""
+  const rawResp = parsed.responsavel
+  const isPlaceholderResp = isTemplate && /^Nome do Respons[aá]vel$/i.test(rawResp)
+  importForm.responsavel.value = (!isPlaceholderResp && rawResp) || currentUserFullName || ""
 
   if (preserveSlug) {
     slugEditedManually = true
@@ -868,7 +926,20 @@ function hydrateFormFromMarkdown(text, fallbackFilename = "", { preserveSlug = "
     importForm.slug.value = computeAutoSlug(importForm.title.value, fallbackFilename)
   }
   hydrating = false
+  renderThumbs()
   renderRelatedList()
+
+  // Marca automaticamente links oficiais já presentes no texto (útil ao editar rascunho existente)
+  const linksNoTexto = new Set([...parsed.body.matchAll(/\[\[([^\]|#]+)/g)].map((m) => m[1].trim().split("/").pop().toLowerCase()))
+  let marcados = 0
+  importForm.querySelectorAll('input[name="related"]').forEach((el) => {
+    if (linksNoTexto.has(el.value.toLowerCase())) {
+      el.checked = true
+      marcados += 1
+    }
+  })
+  if (marcados > 0) discRelated.open = true
+  updateRelatedMeta()
   updateVisualPreview()
 }
 
@@ -881,23 +952,30 @@ async function handleIncomingFiles(fileList) {
   if (mdFiles.length > 0) {
     const chosen = mdFiles[0]
     hideNextBar()
+    restoreBanner.hidden = true
+    pendingRestore = null
     editingSlug = ""
     $("[data-import-overwrite]").checked = false
     importOverwriteWrap.hidden = true
     uploadedFilename = chosen.name
     const text = await chosen.text()
-    hydrateFormFromMarkdown(text, chosen.name)
+    hydrateFormFromMarkdown(text, chosen.name, { clearAttachments: true })
     loadedMd = true
     if (mdFiles.length > 1) {
       importFeedback.textContent = `Foram detectados ${mdFiles.length} arquivos Markdown. Carregamos "${chosen.name}" — importe um por vez para revisar com calma.`
-      importFeedback.dataset.tone = ""
+      importFeedback.dataset.tone = "error"
     }
   }
 
   for (const file of imgFiles) {
     const dataBase64 = await fileToBase64(file)
     const existsIdx = uploadedImages.findIndex((i) => i.name.toLowerCase() === file.name.toLowerCase())
-    const entry = { name: file.name, dataBase64, alt: file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ") }
+    const entry = {
+      name: file.name,
+      dataBase64,
+      alt: file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " "),
+      altEdited: false,
+    }
     if (existsIdx >= 0) uploadedImages[existsIdx] = entry
     else uploadedImages.push(entry)
   }
@@ -929,26 +1007,48 @@ importDropzone.addEventListener("drop", async (e) => {
   await handleIncomingFiles(e.dataTransfer?.files)
 })
 
-// Colar print diretamente no editor com Ctrl+V
+// Colar print diretamente no editor com Ctrl+V (ou hidratar campos se colar Markdown inteiro em formulário vazio)
 importForm.markdown.addEventListener("paste", async (e) => {
   const items = [...(e.clipboardData?.items ?? [])]
   const imgItem = items.find((it) => it.type.startsWith("image/"))
-  if (!imgItem) return
-  e.preventDefault()
-  const blob = imgItem.getAsFile()
-  if (!blob) return
-  const ext = (blob.type.split("/")[1] || "png").replace("jpeg", "jpg")
-  const name = `print-${uploadedImages.length + 1}.${ext}`
-  const dataBase64 = await fileToBase64(blob)
-  uploadedImages.push({ name, dataBase64, alt: `Captura de tela ${uploadedImages.length + 1}` })
-  const ta = importForm.markdown
-  const snippet = `\n![Captura de tela ${uploadedImages.length}](${name})\n`
-  const start = ta.selectionStart ?? ta.value.length
-  ta.value = ta.value.slice(0, start) + snippet + ta.value.slice(ta.selectionEnd ?? start)
-  renderThumbs()
-  updateVisualPreview()
-  scheduleAutoPreview()
-  scheduleAutoSave()
+  if (imgItem) {
+    e.preventDefault()
+    const blob = imgItem.getAsFile()
+    if (!blob) return
+    const ext = (blob.type.split("/")[1] || "png").replace("jpeg", "jpg")
+    pasteImageSeq += 1
+    let name = `print-${pasteImageSeq}.${ext}`
+    while (uploadedImages.some((i) => i.name.toLowerCase() === name.toLowerCase())) {
+      pasteImageSeq += 1
+      name = `print-${pasteImageSeq}.${ext}`
+    }
+    const dataBase64 = await fileToBase64(blob)
+    uploadedImages.push({ name, dataBase64, alt: `Captura de tela ${pasteImageSeq}`, altEdited: false })
+    const ta = importForm.markdown
+    const snippet = `\n![Captura de tela ${pasteImageSeq}](${name})\n`
+    const start = ta.selectionStart ?? ta.value.length
+    ta.value = ta.value.slice(0, start) + snippet + ta.value.slice(ta.selectionEnd ?? start)
+    renderThumbs()
+    updateVisualPreview()
+    scheduleAutoPreview()
+    scheduleAutoSave()
+    return
+  }
+
+  // Se o editor e o título estavam vazios e o usuário colou um Markdown pronto, preenche os campos da coluna direita
+  const pastedText = e.clipboardData?.getData("text/plain") ?? ""
+  if (!importForm.markdown.value.trim() && !importForm.title.value.trim() && pastedText.trim()) {
+    const parsed = parseFrontmatterClient(pastedText)
+    const h1 = extractFirstHeadingOutsideCode(parsed.body)
+    if (parsed.hasFm || h1) {
+      e.preventDefault()
+      restoreBanner.hidden = true
+      pendingRestore = null
+      hydrateFormFromMarkdown(pastedText, "")
+      scheduleAutoPreview()
+      scheduleAutoSave()
+    }
+  }
 })
 
 importForm.title.addEventListener("input", () => {
@@ -959,10 +1059,21 @@ importForm.title.addEventListener("input", () => {
   scheduleAutoSave()
 })
 importForm.slug.addEventListener("input", () => {
-  slugEditedManually = Boolean(importForm.slug.value.trim())
+  const val = importForm.slug.value.trim()
+  slugEditedManually = Boolean(val)
+  if (editingSlug && slugifyClient(val) !== editingSlug) {
+    editingSlug = ""
+    $("[data-import-overwrite]").checked = false
+  }
   updateVisualPreview()
   scheduleAutoPreview()
   scheduleAutoSave()
+})
+importForm.slug.addEventListener("blur", () => {
+  if (!importForm.slug.value.trim()) {
+    slugEditedManually = false
+    updateVisualPreview()
+  }
 })
 resetSlugBtn.addEventListener("click", () => {
   slugEditedManually = false
@@ -993,6 +1104,10 @@ $("[data-import-overwrite]").addEventListener("change", () => scheduleAutoPrevie
 
 suggestSlugBtn.addEventListener("click", () => {
   if (!lastSuggestedSlug) return
+  if (editingSlug && lastSuggestedSlug !== editingSlug) {
+    editingSlug = ""
+    $("[data-import-overwrite]").checked = false
+  }
   importForm.slug.value = lastSuggestedSlug
   slugEditedManually = true
   suggestSlugBtn.hidden = true
@@ -1051,7 +1166,7 @@ async function editDraft(slug) {
     clearLocalDraft()
     editingSlug = data.slug
     uploadedFilename = `${data.slug}.md`
-    hydrateFormFromMarkdown(data.markdown, uploadedFilename, { preserveSlug: data.slug })
+    hydrateFormFromMarkdown(data.markdown, uploadedFilename, { preserveSlug: data.slug, clearAttachments: true })
     $("[data-import-overwrite]").checked = true
     importOverwriteWrap.hidden = false
     discSlug.open = true
@@ -1065,6 +1180,7 @@ async function editDraft(slug) {
 }
 
 $("[data-import-cancel-edit]").addEventListener("click", () => {
+  clearLocalDraft()
   resetImportForm()
   importFeedback.textContent = "Edição cancelada. Pronto para novo rascunho."
   importFeedback.dataset.tone = ""
@@ -1074,7 +1190,12 @@ async function removeDraft(d) {
   if (!confirm(`Excluir o rascunho "${d.title}" (${d.path})? Esta ação remove o arquivo de 00_Rascunhos/.`)) return
   try {
     await api(`/api/admin/drafts/${encodeURIComponent(d.slug)}`, { method: "DELETE", body: {} })
-    if (editingSlug === d.slug) resetImportForm()
+    if (editingSlug === d.slug) {
+      clearLocalDraft()
+      resetImportForm()
+    } else if (pendingRestore?.editingSlug === d.slug) {
+      clearLocalDraft()
+    }
     importFeedback.textContent = `Rascunho ${d.path} excluído.`
     importFeedback.dataset.tone = "success"
     await loadImportCatalog()
@@ -1119,9 +1240,14 @@ promoteForm.addEventListener("submit", async (e) => {
       body: { destination: promoteForm.destination.value },
     })
     promoteDialog.close()
-    if (editingSlug === promoteTarget.slug) resetImportForm()
+    if (editingSlug === promoteTarget.slug) {
+      clearLocalDraft()
+      resetImportForm()
+    } else if (pendingRestore?.editingSlug === promoteTarget.slug) {
+      clearLocalDraft()
+    }
     importFeedback.textContent = ""
-    showPromotedNextBar(res.to)
+    showPromotedNextBar(res.to, res.warnings ?? [])
     await loadImportCatalog()
   } catch (err) {
     fb.textContent = err.message
@@ -1147,9 +1273,13 @@ async function loadImportCatalog() {
           class: "btn-tertiary btn-sm",
           onclick: () => {
             hideNextBar()
+            restoreBanner.hidden = true
+            pendingRestore = null
             editingSlug = ""
+            $("[data-import-overwrite]").checked = false
+            importOverwriteWrap.hidden = true
             uploadedFilename = ""
-            hydrateFormFromMarkdown(tpl.markdown, "")
+            hydrateFormFromMarkdown(tpl.markdown, "", { isTemplate: true, clearAttachments: true })
             selectViewMode("edit")
             scheduleAutoPreview()
             scheduleAutoSave()
@@ -1226,7 +1356,9 @@ function renderImportPreview(data) {
   importAuditCard.hidden = false
   $("[data-import-target-path]").textContent = data.targetPath
   $("[data-import-preview-md]").textContent = data.markdown
-  if (!slugEditedManually) {
+  extractedBase64Count = (data.images ?? []).filter((img) => img.source === "base64").length
+  updateImagesHint()
+  if (!slugEditedManually && document.activeElement !== importForm.slug) {
     importForm.slug.value = data.slug
     $("[data-disc-slug-meta]").textContent = `Auto: ${data.slug}.md`
   }
@@ -1318,6 +1450,10 @@ async function runServerPreview({ silent = false } = {}) {
     importAuditCard.dataset.status = "error"
     importStatusBadge.className = "badge badge-error"
     importStatusBadge.textContent = "Erro"
+    importAuditSummary.textContent = "Falha na conferência"
+    $("[data-import-changes]").replaceChildren()
+    $("[data-import-alerts]").replaceChildren(h("li", { class: "is-blocking" }, err.message))
+    importAuditDetails.open = true
     importFeedback.textContent = err.message
     importFeedback.dataset.tone = "error"
   }
@@ -1383,6 +1519,7 @@ function resetImportForm() {
   importFilesInput.value = ""
   uploadedImages = []
   uploadedFilename = ""
+  extractedBase64Count = 0
   slugEditedManually = false
   editingSlug = ""
   lastSuggestedSlug = ""
@@ -1409,6 +1546,16 @@ $("[data-import-clear-btn]").addEventListener("click", () => {
 
 importForm.addEventListener("submit", async (e) => {
   e.preventDefault()
+  if (submittingImport) return
+  if (!importForm.markdown.value.trim()) {
+    importFeedback.textContent = "Envie um arquivo Markdown ou cole o conteúdo antes de salvar."
+    importFeedback.dataset.tone = "error"
+    selectViewMode("edit")
+    importForm.markdown.focus()
+    return
+  }
+  submittingImport = true
+  commitBtn.disabled = true
   importFeedback.textContent = editingSlug ? "Atualizando rascunho…" : "Salvando rascunho…"
   importFeedback.dataset.tone = ""
   try {
@@ -1430,6 +1577,9 @@ importForm.addEventListener("submit", async (e) => {
     importFeedback.textContent = err.message
     importFeedback.dataset.tone = "error"
     await runServerPreview({ silent: true })
+  } finally {
+    submittingImport = false
+    commitBtn.disabled = false
   }
 })
 

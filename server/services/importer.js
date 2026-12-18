@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, extname, join, relative, resolve } from "node:path"
 import { extrairFrontmatter, indexarVault, lerCamposFrontmatter, listCatalog, validateNoteContent } from "./validator.js"
@@ -139,7 +139,7 @@ export function extrairResumoAutomatico(corpo) {
         if (buf.length > 0) return buf.join(" ")
         continue
       }
-      if (/^(>|[-*]\s+|\d+\.\s+|\||!\[|---+$|\[PENDENTE|\bTODO\b|\bTBD\b)/i.test(t)) {
+      if (/^(>|[-*]\s+|\d+\.\s+|\||!\[|\[[^\]]+\]:|---+$|\[PENDENTE|\bTODO\b|\bTBD\b)/i.test(t)) {
         if (buf.length > 0) return buf.join(" ")
         continue
       }
@@ -229,10 +229,63 @@ function normalizarTag(tag) {
 function formatarValorYaml(valor) {
   const limpo = String(valor ?? "").replace(/\r?\n/g, " ").trim()
   if (!limpo) return '""'
-  if (/^[\[{#:@&*!?|>'"%@`]/.test(limpo) || limpo.includes(": ")) {
+  if (
+    /^[\[{#:@&*!?|>'"%@`]/.test(limpo) ||
+    /^[-?]\s/.test(limpo) ||
+    limpo.includes(": ") ||
+    limpo.includes(" #") ||
+    limpo.endsWith(":") ||
+    /^(true|false|null|yes|no|on|off|~|[-+]?\d+(?:\.\d+)?)$/i.test(limpo)
+  ) {
     return JSON.stringify(limpo)
   }
   return limpo
+}
+
+function sanitizarAlt(texto, fallback) {
+  const limpo = String(texto ?? "").replace(/[\r\n|]+/g, " ").replace(/\s+/g, " ").trim()
+  return limpo || fallback
+}
+
+function validarNomeRascunho(rawSlug) {
+  const nome = String(rawSlug ?? "").replace(/\.md$/i, "").trim()
+  if (!nome || nome.toLowerCase() === "index" || /[\\/\0]/.test(nome) || nome === "." || nome === ".." || nome.includes("..")) {
+    throw new ImportError(400, "Nome de rascunho inválido")
+  }
+  return nome
+}
+
+function buscarColisaoForaRascunhos(vaultPath, slug) {
+  const alvo = `${slug}.md`.toLowerCase()
+  const procurar = (dir, area) => {
+    if (!existsSync(dir)) return null
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const full = join(dir, e.name)
+      if (e.isDirectory()) {
+        const achado = procurar(full, area)
+        if (achado) return achado
+      } else if (e.name.toLowerCase() === alvo) {
+        return { area, path: relative(vaultPath, full).replace(/\\/g, "/") }
+      }
+    }
+    return null
+  }
+  for (const area of ["01_Oficial", "02_Restrito_Admin"]) {
+    const achado = procurar(join(vaultPath, area), area)
+    if (achado) return achado
+  }
+  return null
+}
+
+function encontrarAnexoExistente(dirAnexos, nomeBuscado) {
+  if (!existsSync(dirAnexos)) return null
+  const limpo = basename(String(nomeBuscado ?? "").replace(/\\/g, "/"))
+  if (!limpo || limpo === "." || limpo === "..") return null
+  const alvoLower = limpo.toLowerCase()
+  for (const e of readdirSync(dirAnexos, { withFileTypes: true })) {
+    if (e.isFile() && e.name.toLowerCase() === alvoLower) return e.name
+  }
+  return null
 }
 
 function detectarExtPorBytes(buf) {
@@ -391,7 +444,8 @@ function processarImagens({ corpo, slug, uploadedImages, vaultPath, changes }) {
       }
       const savedName = proximoNome(extReal)
       const alt = String(item?.alt ?? "").trim()
-      const registro = { originalName: origName, savedName, sizeBytes: buf.length, source: "upload", alt, buffer: buf }
+      const altEdited = Boolean(item?.altEdited)
+      const registro = { originalName: origName, savedName, sizeBytes: buf.length, source: "upload", alt, altEdited, buffer: buf }
       imagensExtraidas.push(registro)
       mapaEnviadas.set(origName.toLowerCase(), registro)
     }
@@ -400,18 +454,20 @@ function processarImagens({ corpo, slug, uploadedImages, vaultPath, changes }) {
   let texto = corpo
 
   // 1. Extrai referências base64 no rodapé (formato Google Docs: [image1]: <data:image/png;base64,...>)
+  // Usa [ \t] (nunca \n) para não engolir parágrafos seguintes.
   const refsBase64 = new Map()
   texto = texto.replace(
-    /^\[([^\]]+)\]:\s*<?data:image\/([a-z0-9+.-]+);base64,([A-Za-z0-9+/=\s]+)>?\s*$/gim,
-    (_m, id, _mime, b64) => {
+    /^\[([^\]]+)\]:[ \t]*<?data:image\/([a-z0-9+.-]+);base64,([A-Za-z0-9+/= \t]+)>?[ \t]*$/gim,
+    (full, id, _mime, b64) => {
       const buf = Buffer.from(b64.replace(/\s+/g, ""), "base64")
       const extReal = detectarExtPorBytes(buf)
-      if (extReal && buf.length <= MAX_IMAGE_BYTES && imagensExtraidas.length < MAX_TOTAL_IMAGES) {
-        const savedName = proximoNome(extReal)
-        const reg = { originalName: id, savedName, sizeBytes: buf.length, source: "base64", buffer: buf }
-        imagensExtraidas.push(reg)
-        refsBase64.set(id.toLowerCase(), reg)
+      if (!extReal || buf.length > MAX_IMAGE_BYTES || imagensExtraidas.length >= MAX_TOTAL_IMAGES) {
+        return full
       }
+      const savedName = proximoNome(extReal)
+      const reg = { originalName: id, savedName, sizeBytes: buf.length, source: "base64", buffer: buf }
+      imagensExtraidas.push(reg)
+      refsBase64.set(id.toLowerCase(), reg)
       return ""
     },
   )
@@ -424,14 +480,14 @@ function processarImagens({ corpo, slug, uploadedImages, vaultPath, changes }) {
   texto = texto.replace(/!\[([^\]]*)\]\[([^\]]+)\]/g, (full, alt, refId) => {
     const reg = refsBase64.get(refId.trim().toLowerCase())
     if (!reg) return full
-    const desc = alt.trim() || `Captura de tela ${reg.savedName}`
+    const desc = sanitizarAlt(alt, `Captura de tela ${reg.savedName}`)
     return `![[${reg.savedName}|${desc}|560]]`
   })
 
   // 2. Extrai data:image inline: ![alt](data:image/png;base64,...)
   let inlineBase64Count = 0
   texto = texto.replace(
-    /!\[([^\]]*)\]\(data:image\/([a-z0-9+.-]+);base64,([A-Za-z0-9+/=\s]+)\)/gi,
+    /!\[([^\]]*)\]\(data:image\/([a-z0-9+.-]+);base64,([A-Za-z0-9+/= \t]+)\)/gi,
     (full, alt, _mime, b64) => {
       const buf = Buffer.from(b64.replace(/\s+/g, ""), "base64")
       const extReal = detectarExtPorBytes(buf)
@@ -439,7 +495,7 @@ function processarImagens({ corpo, slug, uploadedImages, vaultPath, changes }) {
       const savedName = proximoNome(extReal)
       imagensExtraidas.push({ originalName: savedName, savedName, sizeBytes: buf.length, source: "base64", buffer: buf })
       inlineBase64Count += 1
-      const desc = alt.trim() || `Captura de tela ${savedName}`
+      const desc = sanitizarAlt(alt, `Captura de tela ${savedName}`)
       return `![[${savedName}|${desc}|560]]`
     },
   )
@@ -447,20 +503,35 @@ function processarImagens({ corpo, slug, uploadedImages, vaultPath, changes }) {
     changes.push(`${inlineBase64Count} imagem(ns) inline em base64 extraída(s) para _anexos/`)
   }
 
-  // 3. Converte ![alt](caminho/local.png) para ![[savedName|alt|560]] quando enviada no upload
+  // 3. Atualiza ![[foto.png|alt|560]] se o arquivo foi enviado no upload
   let convertedLocalCount = 0
-  texto = texto.replace(/!\[([^\]]*)\]\((?!https?:\/\/)([^)\s]+)(?:\s+["'][^"']*["'])?\)/gi, (full, alt, rawPath) => {
-    const cleanName = basename(rawPath.replace(/\\/g, "/")).toLowerCase()
+  texto = texto.replace(/!\[\[([^|\]]+)(?:\|([^|\]]*))?(?:\|(\d+))?\]\]/g, (full, rawName, alt, width) => {
+    const cleanName = basename(rawName.trim().replace(/\\/g, "/")).toLowerCase()
+    const reg = mapaEnviadas.get(cleanName)
+    if (!reg) return full
+    convertedLocalCount += 1
+    const desc = sanitizarAlt(reg.altEdited ? reg.alt : alt || reg.alt, `Captura de tela ${reg.originalName}`)
+    return `![[${reg.savedName}|${desc}|${width || "560"}]]`
+  })
+
+  // 4. Converte ![alt](caminho/local.png) para ![[savedName|alt|560]] quando enviada no upload ou já em _anexos/
+  texto = texto.replace(/!\[([^\]]*)\]\((?!https?:\/\/|data:)([^)\s]+)(?:\s+["'][^"']*["'])?\)/gi, (full, alt, rawPath) => {
+    let decodificado = rawPath
+    try {
+      decodificado = decodeURIComponent(rawPath)
+    } catch {}
+    const cleanName = basename(decodificado.replace(/\\/g, "/")).toLowerCase()
     const reg = mapaEnviadas.get(cleanName)
     if (reg) {
       convertedLocalCount += 1
-      const desc = reg.alt || alt.trim() || `Captura de tela ${reg.originalName}`
+      const desc = sanitizarAlt(reg.altEdited ? reg.alt : alt || reg.alt, `Captura de tela ${reg.originalName}`)
       return `![[${reg.savedName}|${desc}|560]]`
     }
-    if (existsSync(join(dirAnexos, cleanName))) {
+    const existente = encontrarAnexoExistente(dirAnexos, cleanName)
+    if (existente) {
       convertedLocalCount += 1
-      const desc = alt.trim() || `Captura de tela ${cleanName}`
-      return `![[${cleanName}|${desc}|560]]`
+      const desc = sanitizarAlt(alt, `Captura de tela ${existente}`)
+      return `![[${existente}|${desc}|560]]`
     }
     missingImages.push(rawPath)
     return full
@@ -476,7 +547,7 @@ function processarImagens({ corpo, slug, uploadedImages, vaultPath, changes }) {
   const soltas = imagensExtraidas.filter((img) => img.source === "upload" && !usadasNoTexto.has(img.savedName.toLowerCase()))
   if (soltas.length > 0) {
     const bloco = soltas
-      .map((img) => `![[${img.savedName}|${img.alt || img.originalName.replace(/\.[^.]+$/, "")}|560]]`)
+      .map((img) => `![[${img.savedName}|${sanitizarAlt(img.alt, img.originalName.replace(/\.[^.]+$/, ""))}|560]]`)
       .join("\n\n")
     texto = `${texto.trimEnd()}\n\n## Imagens Anexadas\n\n${bloco}\n`
     changes.push(`${soltas.length} imagem(ns) enviada(s) sem referência no texto adicionada(s) ao final para posicionamento`)
@@ -486,22 +557,51 @@ function processarImagens({ corpo, slug, uploadedImages, vaultPath, changes }) {
 }
 
 function normalizarCorpo({ corpo, title, relatedSlugs, officialSlugs, changes }) {
-  let texto = corpo.replace(/\r\n/g, "\n")
+  const linhas = corpo.replace(/\r\n/g, "\n").split("\n")
   let tituloExtraido = title
+  let removeuAncora = false
+  let removeuH1 = false
+  let abertoChar = null
+  let abertoLen = 0
+  const saida = []
 
-  // Remove âncoras {#...} de exportações do Google Docs
-  if (/\{#[^}]*\}/.test(texto)) {
-    texto = texto.replace(/\s*\{#[^}]*\}/g, "")
-    changes.push("Âncoras `{#...}` de exportação removidas")
+  // Processa linha a linha preservando blocos de código cercados intactos (nunca remove `#` nem `{#...}` de código).
+  for (const linha of linhas) {
+    const mFence = linha.match(/^(\s*)(`{3,}|~{3,})(.*)$/)
+    if (abertoChar === null) {
+      if (mFence) {
+        abertoChar = mFence[2][0]
+        abertoLen = mFence[2].length
+        saida.push(linha)
+        continue
+      }
+      let atual = linha
+      if (/\{#[^}]*\}/.test(atual)) {
+        atual = atual.replace(/\s*\{#[^}]*\}/g, "")
+        removeuAncora = true
+      }
+      if (!removeuH1) {
+        const h1Match = atual.match(/^\s*#\s+(.+?)\s*$/)
+        if (h1Match) {
+          if (!tituloExtraido) tituloExtraido = h1Match[1].trim()
+          removeuH1 = true
+          continue
+        }
+      }
+      saida.push(atual)
+    } else {
+      if (mFence && mFence[2][0] === abertoChar && mFence[2].length >= abertoLen && !mFence[3].trim()) {
+        abertoChar = null
+        abertoLen = 0
+      }
+      saida.push(linha)
+    }
   }
 
-  // Trata primeiro # H1 no corpo
-  const h1Match = texto.match(/^\s*#\s+(.+?)\s*$/m)
-  if (h1Match) {
-    if (!tituloExtraido) tituloExtraido = h1Match[1].trim()
-    texto = texto.replace(/^\s*#\s+.+?\s*\n?/, "")
-    changes.push("Título `#` do corpo movido para o cabeçalho YAML (evita título duplicado)")
-  }
+  if (removeuAncora) changes.push("Âncoras `{#...}` de exportação removidas")
+  if (removeuH1) changes.push("Título `#` do corpo movido para o cabeçalho YAML (evita título duplicado)")
+
+  let texto = saida.join("\n")
 
   // Adiciona/atualiza seção ## Links Relacionados com slugs oficiais válidos selecionados
   const validos = [...new Set((relatedSlugs ?? []).map((s) => String(s).trim()).filter((s) => officialSlugs.has(s)))]
@@ -513,7 +613,7 @@ function normalizarCorpo({ corpo, title, relatedSlugs, officialSlugs, changes })
     if (novos.length > 0) {
       const linhasLinks = novos.map((s) => `- [[${s}]]`).join("\n")
       if (/^##\s+Links Relacionados\s*$/im.test(texto)) {
-        texto = texto.replace(/(^##\s+Links Relacionados\s*$)/im, `$1\n\n${linhasLinks}`)
+        texto = texto.replace(/(^##\s+Links Relacionados\s*$)(?:\n+)?/im, `$1\n\n${linhasLinks}\n`)
       } else {
         texto = `${texto.trimEnd()}\n\n## Links Relacionados\n\n${linhasLinks}\n`
       }
@@ -526,7 +626,7 @@ function normalizarCorpo({ corpo, title, relatedSlugs, officialSlugs, changes })
 
 function montarMarkdownFinal(frontmatter, corpo) {
   const tagsLinhas = frontmatter.tags.map((t) => `  - ${t}`).join("\n")
-  return [
+  const linhas = [
     "---",
     `title: ${formatarValorYaml(frontmatter.title)}`,
     `description: ${formatarValorYaml(frontmatter.description)}`,
@@ -535,10 +635,12 @@ function montarMarkdownFinal(frontmatter, corpo) {
     `nivel: ${frontmatter.nivel}`,
     `responsavel: ${formatarValorYaml(frontmatter.responsavel)}`,
     `ultima_revisao: ${frontmatter.ultima_revisao}`,
-    "---",
-    "",
-    corpo,
-  ].join("\n")
+  ]
+  if (frontmatter.versao_usuario === "true" || frontmatter.versao_usuario === "false") {
+    linhas.push(`versao_usuario: ${frontmatter.versao_usuario}`)
+  }
+  linhas.push("---", "", corpo)
+  return linhas.join("\n")
 }
 
 /**
@@ -577,15 +679,27 @@ export function createImporter({ db, vaultPath, publisher }) {
       slug = normalizarSlug(slugInformado)
     } else {
       const numero = formatarNumeroDoc(proximoNumeroGlobal(vaultPath))
-      const resumo = resumirSlug(title || payload?.filename) || "novo-guia"
+      const resumo = resumirSlug(title) || "novo-guia"
       slug = `${numero}-${resumo}`
       changes.push(`Nome sequencial gerado automaticamente: \`${slug}.md\``)
     }
     if (!slug) throw new ImportError(400, "Não foi possível gerar um nome de arquivo válido a partir do título")
+    if (slug === "index") {
+      throw new ImportError(400, 'O nome "index" é reservado para a página índice da pasta. Escolha outro nome.')
+    }
+
+    // Processa imagens antes de extrair resumo automático (evita que `[image1]: <data:image/...>` entre no description).
+    const { corpo: corpoComImagens, imagensExtraidas, missingImages } = processarImagens({
+      corpo: corpoSemH1,
+      slug,
+      uploadedImages: payload?.images,
+      vaultPath,
+      changes,
+    })
 
     let description = String(payload?.description ?? "").trim() || existentes.description
     if (!description) {
-      const autoDesc = extrairResumoAutomatico(corpoSemH1)
+      const autoDesc = extrairResumoAutomatico(corpoComImagens)
       if (autoDesc) {
         description = autoDesc
         changes.push("Resumo em 1 linha extraído automaticamente do texto")
@@ -616,16 +730,16 @@ export function createImporter({ db, vaultPath, publisher }) {
       "Equipe de Documentação"
 
     const hoje = new Date().toISOString().slice(0, 10)
-    const frontmatter = { title, description, tags, nivel, responsavel, ultima_revisao: hoje }
+    const frontmatter = {
+      title,
+      description,
+      tags,
+      nivel,
+      responsavel,
+      ultima_revisao: hoje,
+      ...(existentes.versao_usuario ? { versao_usuario: existentes.versao_usuario } : {}),
+    }
     changes.unshift(fm ? "Cabeçalho YAML padronizado e atualizado" : "Cabeçalho YAML completo gerado automaticamente")
-
-    const { corpo: corpoComImagens, imagensExtraidas, missingImages } = processarImagens({
-      corpo: corpoSemH1,
-      slug,
-      uploadedImages: payload?.images,
-      vaultPath,
-      changes,
-    })
 
     const markdownFinal = montarMarkdownFinal(frontmatter, corpoComImagens)
     const targetPath = `00_Rascunhos/${slug}.md`
@@ -678,8 +792,7 @@ export function createImporter({ db, vaultPath, publisher }) {
     },
 
     readDraft: (rawSlug) => {
-      const slug = normalizarSlug(rawSlug)
-      if (!slug || slug === "index") throw new ImportError(400, "Nome de rascunho inválido")
+      const slug = validarNomeRascunho(rawSlug)
       const full = garantirDentroDoVault(vaultPath, join(vaultPath, "00_Rascunhos", `${slug}.md`))
       if (!existsSync(full)) throw new ImportError(404, "Rascunho não encontrado")
       const markdown = readFileSync(full, "utf8")
@@ -691,8 +804,7 @@ export function createImporter({ db, vaultPath, publisher }) {
       if (publisher?.busy) throw new ImportError(409, "Há uma publicação em andamento. Aguarde concluir.")
       const syncTemp = encontrarSyncTemp(vaultPath, vaultPath)
       if (syncTemp.length > 0) throw new ImportError(409, "Sincronização em andamento no vault. Tente novamente.")
-      const slug = normalizarSlug(rawSlug)
-      if (!slug || slug === "index") throw new ImportError(400, "Nome de rascunho inválido")
+      const slug = validarNomeRascunho(rawSlug)
       const full = garantirDentroDoVault(vaultPath, join(vaultPath, "00_Rascunhos", `${slug}.md`))
       if (!existsSync(full)) throw new ImportError(404, "Rascunho não encontrado")
       rmSync(full)
@@ -703,8 +815,7 @@ export function createImporter({ db, vaultPath, publisher }) {
       if (publisher?.busy) throw new ImportError(409, "Há uma publicação em andamento. Aguarde concluir.")
       const syncTemp = encontrarSyncTemp(vaultPath, vaultPath)
       if (syncTemp.length > 0) throw new ImportError(409, "Sincronização em andamento no vault. Tente novamente.")
-      const slug = normalizarSlug(rawSlug)
-      if (!slug || slug === "index") throw new ImportError(400, "Nome de rascunho inválido")
+      const slug = validarNomeRascunho(rawSlug)
       const origem = garantirDentroDoVault(vaultPath, join(vaultPath, "00_Rascunhos", `${slug}.md`))
       if (!existsSync(origem)) throw new ImportError(404, "Rascunho não encontrado")
 
@@ -714,14 +825,20 @@ export function createImporter({ db, vaultPath, publisher }) {
 
       const destinoRel = `${destinoValido.id}/${slug}.md`
       const destinoAbs = garantirDentroDoVault(vaultPath, join(vaultPath, ...destinoRel.split("/")))
-      if (existsSync(destinoAbs)) {
-        throw new ImportError(409, `Já existe um documento em \`${destinoRel}\`. Renomeie o rascunho antes de promover.`)
+      const colisao = buscarColisaoForaRascunhos(vaultPath, slug)
+      if (existsSync(destinoAbs) || colisao) {
+        const conflitoPath = colisao?.path ?? destinoRel
+        throw new ImportError(409, `Já existe um documento com esse nome em \`${conflitoPath}\`. Renomeie o rascunho antes de promover.`)
       }
 
       let content = readFileSync(origem, "utf8")
-      // Se promovido para 02_Restrito_Admin, garante nivel: Admin no cabeçalho.
-      if (destinoValido.id === "02_Restrito_Admin" && /^nivel:\s*N1\s*$/m.test(content)) {
-        content = content.replace(/^nivel:\s*N1\s*$/m, "nivel: Admin")
+      // Se promovido para 02_Restrito_Admin, garante nivel: Admin somente dentro do cabeçalho YAML.
+      if (destinoValido.id === "02_Restrito_Admin") {
+        const { fm, corpo } = extrairFrontmatter(content)
+        if (fm !== null) {
+          const fmAtualizado = fm.replace(/^nivel:[ \t]*["']?N1["']?[ \t]*$/m, "nivel: Admin")
+          content = `---\n${fmAtualizado}\n---\n${corpo}`
+        }
       }
 
       const index = indexarVault(vaultPath)
@@ -782,9 +899,10 @@ export function createImporter({ db, vaultPath, publisher }) {
       const dirAnexos = garantirDentroDoVault(vaultPath, join(vaultPath, "_anexos"))
       const destinoMd = garantirDentroDoVault(vaultPath, join(dirRascunhos, `${res.slug}.md`))
 
-      // Staging em diretório temporário + rollback local em caso de falha de I/O
+      // Staging em diretório temporário + rollback local (preservando rascunho anterior em sobrescrita)
       const staging = mkdtempSync(join(tmpdir(), "palacio-import-"))
       const criados = []
+      const backupAnterior = existsSync(destinoMd) && statSync(destinoMd).isFile() ? readFileSync(destinoMd) : null
       try {
         const stagedMd = join(staging, `${res.slug}.md`)
         writeFileSync(stagedMd, res.markdown, "utf8")
@@ -803,7 +921,7 @@ export function createImporter({ db, vaultPath, publisher }) {
           criados.push(img.dst)
         }
         copyFileSync(stagedMd, destinoMd)
-        criados.push(destinoMd)
+        if (backupAnterior === null) criados.push(destinoMd)
 
         if (db) {
           db.prepare(
@@ -826,6 +944,11 @@ export function createImporter({ db, vaultPath, publisher }) {
           warnings: res.validation.warnings,
         }
       } catch (err) {
+        if (backupAnterior !== null) {
+          try {
+            writeFileSync(destinoMd, backupAnterior)
+          } catch {}
+        }
         for (const arq of criados.reverse()) {
           try {
             rmSync(arq, { force: true })

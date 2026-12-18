@@ -20,7 +20,9 @@ before(async () => {
   writeFileSync(join(dist, "build-admin", "00_Rascunhos", "doc.html"), "rascunho")
 
   mkdirSync(join(dir, "vault", "01_Oficial"), { recursive: true })
+  mkdirSync(join(dir, "vault", "_anexos"), { recursive: true })
   writeFileSync(join(dir, "vault", "01_Oficial", "index.md"), "---\ntitle: Início\ndescription: Portal\n---\n")
+  writeFileSync(join(dir, "vault", "_anexos", "rascunho-preview.png"), Buffer.from("89504e470d0a1a0a", "hex"))
 
   const created = createApp({
     dbPath: join(dir, "test.db"),
@@ -257,4 +259,10 @@ test("importador web: restrito a admin, gera prévia sem gravar e salva rascunho
   const del = await req(`/api/admin/drafts/${second.slug}`, { cookie: admin, method: "DELETE", json: {} })
   assert.equal(del.status, 200)
   assert.equal((await req(`/api/admin/drafts/${second.slug}`, { cookie: admin })).status, 404)
+
+  // Rota de prévia de anexos em vault/_anexos/ (restrita a admin, bloqueia path traversal e não-imagens)
+  assert.equal((await req("/api/admin/anexo/rascunho-preview.png", { cookie: user })).status, 403)
+  assert.equal((await req("/api/admin/anexo/rascunho-preview.png", { cookie: admin })).status, 200)
+  assert.equal((await req("/api/admin/anexo/..%2F01_Oficial%2Findex.md", { cookie: admin })).status, 400)
+  assert.equal((await req("/api/admin/anexo/teste.md", { cookie: admin })).status, 403)
 })

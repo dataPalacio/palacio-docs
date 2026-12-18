@@ -69,8 +69,15 @@ export function createApp({ dbPath, distDir, sessionSecret, initialAdminPassword
   })
 
   app.use((err, _req, res, _next) => {
+    if (res.headersSent) return
+    if (err?.type === "entity.too.large" || err?.status === 413) {
+      return res.status(413).json({ error: "Envio excede o limite permitido pelo servidor (20 MB)." })
+    }
+    if (err?.type === "entity.parse.failed" || err?.status === 400) {
+      return res.status(400).json({ error: "Corpo JSON inválido." })
+    }
     console.error(err)
-    if (!res.headersSent) res.status(500).json({ error: "Erro interno" })
+    res.status(500).json({ error: "Erro interno" })
   })
 
   return { app, db }

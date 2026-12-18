@@ -8,7 +8,7 @@ const CAMPOS_NOTA = ["title", "description", "tags", "nivel", "responsavel", "ul
 const CAMPOS_INDEX = ["title", "description"]
 
 const YAML_PERIGOSO = /^(title|description|responsavel):\s*[\[{#:@]/m
-const EMBED = /!\[\[([^|\]]+)(?:\|([^|\]]*))?(?:\|(\d+))?\]\]/g
+const EMBED = /!\[\[([^|\\\]]+(?:\\\|[^|\\\]]+)*?)(?:\\?\|([^|\]]*))?(?:\\?\|(\d+))?\]\]/g
 const WIKILINK = /(?<!!)\[\[([^\]\n]+)\]\]/g
 const FENCE = /^(\s*)(`{3,}|~{3,})(.*)$/
 const INLINE_CODE = /`[^`\n]+`/g
@@ -29,24 +29,40 @@ export function extrairFrontmatter(texto) {
   return { fm: m[1], corpo: texto.slice(m[0].length), offsetLinha }
 }
 
+function desescaparYaml(valor) {
+  const limpo = String(valor ?? "").trim()
+  if (limpo.length >= 2 && limpo.startsWith('"') && limpo.endsWith('"')) {
+    try {
+      return JSON.parse(limpo)
+    } catch {
+      return limpo.slice(1, -1)
+    }
+  }
+  if (limpo.length >= 2 && limpo.startsWith("'") && limpo.endsWith("'")) {
+    return limpo.slice(1, -1).replace(/''/g, "'")
+  }
+  return limpo
+}
+
 export function lerCamposFrontmatter(fm) {
   if (!fm) return {}
   const scalar = (chave) => {
     const m = fm.match(new RegExp(`^${chave}:[ \\t]*(.*)$`, "m"))
     if (!m) return ""
-    return m[1].trim().replace(/^(["'])(.*)\1$/, "$2")
+    return desescaparYaml(m[1])
   }
   const tags = []
   const blocoTags = fm.match(/^tags:\s*\r?\n((?:[ \t]+-\s+.+\r?\n?)*)/m)
   if (blocoTags) {
     for (const m of blocoTags[1].matchAll(/^[ \t]+-\s+(.+)$/gm)) {
-      tags.push(m[1].trim().replace(/^(["'])(.*)\1$/, "$2"))
+      const limpo = desescaparYaml(m[1])
+      if (limpo) tags.push(limpo)
     }
   } else {
     const inline = fm.match(/^tags:\s*\[([^\]]*)\]/m)
     if (inline) {
       for (const item of inline[1].split(",")) {
-        const limpo = item.trim().replace(/^(["'])(.*)\1$/, "$2")
+        const limpo = desescaparYaml(item)
         if (limpo) tags.push(limpo)
       }
     }
@@ -220,22 +236,30 @@ export function validateNoteContent({ content, relPath, vaultPath, index, extraA
     return { blocking, warnings }
   }
 
-  const obrigatorios = nomeArquivo.toLowerCase() === "index.md" ? CAMPOS_INDEX : CAMPOS_NOTA
+  const campos = lerCamposFrontmatter(fm)
+  const ehIndex = nomeArquivo.toLowerCase() === "index.md"
+  const obrigatorios = ehIndex ? CAMPOS_INDEX : CAMPOS_NOTA
   for (const campo of obrigatorios) {
     if (!new RegExp(`^${campo}:`, "m").test(fm)) {
       blocking.push(`Cabeçalho YAML sem o campo obrigatório \`${campo}\``)
+    } else if (campo === "tags") {
+      if (campos.tags.length === 0) blocking.push("Campo `tags` não pode ficar vazio")
+    } else if (!campos[campo]) {
+      blocking.push(`Campo obrigatório \`${campo}\` está vazio`)
     }
   }
   if (YAML_PERIGOSO.test(fm)) {
     blocking.push("Valor no cabeçalho YAML começa com [ { # : @ sem aspas")
   }
 
-  const campos = lerCamposFrontmatter(fm)
   if (campos.ultima_revisao && !dataIsoValida(campos.ultima_revisao)) {
     blocking.push("Campo `ultima_revisao` fora do formato AAAA-MM-DD")
   }
   if (campos.nivel && !["N1", "Admin"].includes(campos.nivel)) {
     blocking.push("Campo `nivel` deve ser N1 ou Admin")
+  }
+  if (area === "01_Oficial" && campos.nivel === "Admin") {
+    blocking.push("Documento em 01_Oficial/ está marcado com `nivel: Admin` (mova para 02_Restrito_Admin/ ou altere para N1)")
   }
   if (campos.versao_usuario && !["true", "false"].includes(campos.versao_usuario)) {
     blocking.push("Campo `versao_usuario` deve ser true ou false")
@@ -246,12 +270,12 @@ export function validateNoteContent({ content, relPath, vaultPath, index, extraA
     }
   }
 
-  if (content.includes("data:image")) {
-    blocking.push("Imagem em base64 ainda presente no texto (deve ser salva em _anexos/)")
-  }
-
   const { texto: corpoSemBloco, temMermaid } = mascararCodigo(corpo)
   const corpoSemCodigo = semInlineCode(corpoSemBloco)
+
+  if (`${fm}\n${corpoSemCodigo}`.includes("data:image")) {
+    blocking.push("Imagem em base64 ainda presente no texto (deve ser salva em _anexos/)")
+  }
 
   if (/\[[^\]\n]*(Seu Nome|Nome d|Resumo curto|ex:)[^\]\n]*\]/.test(`${fm}\n${corpoSemCodigo}`)) {
     warnings.push("Sobrou texto de exemplo do modelo entre colchetes")
@@ -272,10 +296,10 @@ export function validateNoteContent({ content, relPath, vaultPath, index, extraA
     warnings.push("Bloco Mermaid encontrado (não renderiza no portal)")
   }
 
-  // Imagens embarcadas ![[...]]
+  // Imagens embarcadas ![[...]] (suporta pipe escapado \| em tabelas)
   for (const m of corpoSemCodigo.matchAll(EMBED)) {
-    const arq = m[1].trim()
-    const alt = (m[2] ?? "").trim()
+    const arq = m[1].replace(/\\\|/g, "|").split("|")[0].trim()
+    const alt = (m[2] ?? "").replace(/\\$/g, "").trim()
     const ext = extname(arq).toLowerCase()
     if (EXT_IMAGEM.has(ext)) {
       const lower = arq.toLowerCase()
@@ -384,7 +408,13 @@ export function listCatalog(vaultPath) {
     const { fm } = extrairFrontmatter(content)
     const campos = lerCamposFrontmatter(fm)
     for (const t of campos.tags) {
-      if (t) tagsSet.add(t.toLowerCase())
+      const norm = String(t ?? "")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "")
+      if (norm) tagsSet.add(norm)
     }
     const partes = rel.split("/")
     guides.push({

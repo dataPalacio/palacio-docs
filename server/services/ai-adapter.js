@@ -1,3 +1,5 @@
+import { extrairFrontmatter, lerCamposFrontmatter } from "./validator.js"
+
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 const MAX_TEXT_CHARS = 40_000
 const TIMEOUT_MS = 30_000
@@ -12,14 +14,14 @@ export class AiError extends Error {
 function mascararBase64(markdown) {
   const placeholders = []
   let texto = markdown.replace(
-    /^(\[[^\]]+\]:\s*<?)(data:image\/[a-z0-9+.-]+;base64,[A-Za-z0-9+/=\s]+)(>?\s*)$/gim,
+    /^(\[[^\]]+\]:[ \t]*<?)(data:image\/[a-z0-9+.-]+;base64,[A-Za-z0-9+/= \t]+)(>?[ \t]*)$/gim,
     (_m, pref, uri, suf) => {
       const token = `__PALACIO_IMG_B64_${placeholders.length + 1}__`
       placeholders.push({ token, original: uri })
       return `${pref}${token}${suf}`
     },
   )
-  texto = texto.replace(/data:image\/[a-z0-9+.-]+;base64,[A-Za-z0-9+/=\s]+/gi, (uri) => {
+  texto = texto.replace(/data:image\/[a-z0-9+.-]+;base64,[A-Za-z0-9+/= \t]+/gi, (uri) => {
     const token = `__PALACIO_IMG_B64_${placeholders.length + 1}__`
     placeholders.push({ token, original: uri })
     return token
@@ -69,7 +71,9 @@ export function createAiAdapter({
       if (typeof markdown !== "string" || !markdown.trim()) {
         throw new AiError(400, "Envie o conteúdo Markdown antes de pedir adaptação com IA.")
       }
-      if (nivel === "Admin" && !allowRestricted) {
+      const { fm } = extrairFrontmatter(markdown)
+      const nivelOriginal = lerCamposFrontmatter(fm).nivel
+      if ((nivel === "Admin" || nivelOriginal === "Admin") && !allowRestricted) {
         throw new AiError(
           400,
           "Este documento está marcado como Restrito Admin. Confirme explicitamente o envio para a API externa do OpenRouter antes de continuar.",
@@ -108,9 +112,9 @@ export function createAiAdapter({
 
       const controller = new AbortController()
       const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
-      let resp
+      let data
       try {
-        resp = await fetchImpl(OPENROUTER_URL, {
+        const resp = await fetchImpl(OPENROUTER_URL, {
           method: "POST",
           signal: controller.signal,
           headers: {
@@ -128,18 +132,18 @@ export function createAiAdapter({
             ],
           }),
         })
+        if (!resp.ok) {
+          throw new AiError(502, `OpenRouter retornou erro HTTP ${resp.status}.`)
+        }
+        data = await resp.json()
       } catch (err) {
+        if (err instanceof AiError) throw err
         if (err?.name === "AbortError") throw new AiError(504, "Tempo esgotado ao aguardar resposta do OpenRouter.")
-        throw new AiError(502, `Falha ao conectar ao OpenRouter: ${err.message}`)
+        throw new AiError(502, `Falha ao conectar ou ler resposta do OpenRouter: ${err.message}`)
       } finally {
         clearTimeout(timer)
       }
 
-      if (!resp.ok) {
-        throw new AiError(502, `OpenRouter retornou erro HTTP ${resp.status}.`)
-      }
-
-      const data = await resp.json()
       const content = data?.choices?.[0]?.message?.content
       let parsed
       try {
@@ -148,10 +152,20 @@ export function createAiAdapter({
         throw new AiError(502, "A resposta da IA não veio em JSON válido. Tente novamente ou importe sem IA.")
       }
 
-      const adaptedMarkdown = restaurarBase64(String(parsed?.markdown ?? ""), placeholders).trim()
-      if (!adaptedMarkdown) {
-        throw new AiError(502, "A IA retornou conteúdo vazio. Tente novamente ou importe sem IA.")
+      if (typeof parsed?.markdown !== "string" || !parsed.markdown.trim()) {
+        throw new AiError(502, "A IA retornou conteúdo vazio ou inválido. Tente novamente ou importe sem IA.")
       }
+
+      for (const { token } of placeholders) {
+        if (!parsed.markdown.includes(token)) {
+          throw new AiError(
+            502,
+            "A resposta da IA omitiu uma imagem embutida do texto original. Tente novamente ou importe sem IA.",
+          )
+        }
+      }
+
+      const adaptedMarkdown = restaurarBase64(parsed.markdown, placeholders).trim()
 
       // Garante que apenas slugs reais de 01_Oficial/ sejam sugeridos (nunca aceita links inventados pela IA).
       const related = Array.isArray(parsed?.related)

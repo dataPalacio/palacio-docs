@@ -212,17 +212,22 @@ test("preserva tags/nivel do YAML quando formulário envia vazio, sugere slug li
     assert.equal(col.collision.exists, true)
     assert.equal(col.suggestedSlug, "como-usar-software-1-v2")
 
-    // Salva rascunho, lê, promove para 01_Oficial/02-Guias-Tecnicos e verifica movimentação
+    // Salva rascunho Admin: promove para 01_Oficial deve ser bloqueado (422); para 02_Restrito_Admin funciona
     const saved = importer.commit({ markdown: mdComYaml, tags: "" }, user)
     assert.equal(saved.slug, "001-administrativo-completo")
     assert.equal(saved.suggestedShelf.id, "02_Restrito_Admin")
     const lido = importer.readDraft(saved.slug)
     assert.equal(lido.frontmatter.nivel, "Admin")
 
-    const promoted = importer.promoteDraft({ slug: saved.slug, destination: "01_Oficial/02-Guias-Tecnicos" })
-    assert.equal(promoted.to, "01_Oficial/02-Guias-Tecnicos/001-administrativo-completo.md")
+    assert.throws(
+      () => importer.promoteDraft({ slug: saved.slug, destination: "01_Oficial/02-Guias-Tecnicos" }),
+      (err) => err.status === 422,
+    )
+
+    const promoted = importer.promoteDraft({ slug: saved.slug, destination: "02_Restrito_Admin" })
+    assert.equal(promoted.to, "02_Restrito_Admin/001-administrativo-completo.md")
     assert.ok(!existsSync(join(vault, "00_Rascunhos", "001-administrativo-completo.md")))
-    assert.ok(existsSync(join(vault, "01_Oficial", "02-Guias-Tecnicos", "001-administrativo-completo.md")))
+    assert.ok(existsSync(join(vault, "02_Restrito_Admin", "001-administrativo-completo.md")))
   } finally {
     db.close()
     rmSync(dir, { recursive: true, force: true })
@@ -275,6 +280,69 @@ test("numeração sequencial global, nome resumido, resumo automático e sugest�
     assert.equal(editPrev.slug, "003-outro-pop")
     assert.equal(editPrev.collision.exists, true)
     assert.equal(editPrev.suggestedSlug, "008-outro-pop")
+  } finally {
+    db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("protege código com #, base64 no resumo, slug index, aspas YAML, embed Obsidian e rascunhos com underscore", () => {
+  const { dir, vault, db, user, importer } = setupVault()
+  try {
+    // 1. Comentário # dentro de bloco de código não vira título nem é removido
+    const mdCodigo = [
+      "## Comandos",
+      "```bash",
+      "# comentario que deve ficar intacto",
+      "echo ok",
+      "```",
+    ].join("\n")
+    const pCod = importer.preview({ markdown: mdCodigo, title: 'Erro: "Acesso" #1' }, user)
+    assert.match(pCod.markdown, /# comentario que deve ficar intacto/)
+    assert.equal(pCod.frontmatter.title, 'Erro: "Acesso" #1')
+    // Reimportar o próprio Markdown gerado não duplica barras nas aspas
+    const pRe = importer.preview({ markdown: pCod.markdown }, user)
+    assert.equal(pRe.frontmatter.title, 'Erro: "Acesso" #1')
+
+    // 2. Documento visual só com base64 no rodapé não contamina description e não engole texto seguinte
+    const mdB64 = [
+      "## Passos",
+      "1. Veja o print:",
+      "![Print][image1]",
+      `[image1]: <data:image/png;base64,${PNG_1X1_B64}>`,
+      "",
+      "Paragrafo final preservado.",
+    ].join("\n")
+    const pB64 = importer.preview({ markdown: mdB64, title: "Visual" }, user)
+    assert.ok(!pB64.frontmatter.description.includes("data:image"))
+    assert.equal(pB64.validation.blocking.length, 0)
+    assert.match(pB64.markdown, /Paragrafo final preservado\./)
+
+    // 3. Slug "index" é bloqueado no preview/commit
+    assert.throws(
+      () => importer.preview({ markdown: "## Oi\nTexto.", slug: "index" }, user),
+      (err) => err.status === 400,
+    )
+
+    // 4. Embed Obsidian ![[foto.png]] enviado por upload é renomeado sem duplicar em Imagens Anexadas
+    const pObs = importer.preview(
+      {
+        markdown: "## Tela\n![[foto.png|Minha tela|500]]",
+        title: "Obsidian Embed",
+        images: [{ name: "foto.png", dataBase64: PNG_1X1_B64, alt: "foto", altEdited: false }],
+      },
+      user,
+    )
+    assert.match(pObs.markdown, /!\[\[001-obsidian-embed-01\.png\|Minha tela\|500\]\]/)
+    assert.ok(!pObs.markdown.includes("## Imagens Anexadas"))
+
+    // 5. Rascunho com underscore não deleta o arquivo com hífen
+    writeFileSync(join(vault, "00_Rascunhos", "guia_vpn.md"), "---\ntitle: Com underscore\n---\n")
+    writeFileSync(join(vault, "00_Rascunhos", "guia-vpn.md"), "---\ntitle: Com hifen\n---\n")
+    assert.equal(importer.readDraft("guia_vpn").frontmatter.title, "Com underscore")
+    importer.deleteDraft("guia_vpn")
+    assert.ok(!existsSync(join(vault, "00_Rascunhos", "guia_vpn.md")))
+    assert.ok(existsSync(join(vault, "00_Rascunhos", "guia-vpn.md")))
   } finally {
     db.close()
     rmSync(dir, { recursive: true, force: true })
